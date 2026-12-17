@@ -27,6 +27,10 @@ Requirements: stable Rust 1.85 or newer, Cargo, rustfmt, and Clippy.
     cargo clippy --workspace --all-targets --all-features -- -D clippy::all
     cargo test --workspace --all-features
 
+The live PostgreSQL integration test is intentionally ignored in the ordinary unit-test run. To execute it, set DRIFT_TEST_DATABASE_URL to a disposable PostgreSQL database and run:
+
+    cargo test -p drift-platform --all-features -- --ignored
+
 ## Run the platform
 
 A PostgreSQL instance is required. Set the connection string without placing it in source control:
