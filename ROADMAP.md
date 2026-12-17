@@ -5,11 +5,15 @@ This file tracks repository execution status. The master build directive remains
 | Phase | Scope | Status |
 |---|---|---|
 | 00 | Governance and architecture | Initial repository documents established; review open |
-| 01 | Workspace, configuration, logging, errors, shared types, versioning, dependencies, CI, formatting, static analysis, tests | Initial implementation committed; CI verification pending |
-| 02 | Bootstrap, module contracts, API lifecycle, persistence boundary, tasks, health, shutdown | Not started |
+| 01 | Workspace, configuration, logging, errors, shared types, versioning, dependencies, CI, formatting, static analysis, tests | Implementation committed; acceptance open pending verified lockfile and clean locked build |
+| 02 | Bootstrap, module registration, internal contracts, API and event lifecycles, persistence and transactions, tasks, health, shutdown | Implementation branch created; CI and PostgreSQL integration verification pending |
 | 03 | Accounts and authentication | Not started |
 | 04–20 | Platform capabilities, clients, infrastructure, security, and release | Not started |
 
 ## Phase 01 completion gate
 
-Phase 01 remains open until CI succeeds on the default branch, all documented local commands pass from a clean checkout, and the acceptance report contains actual evidence.
+Phase 01 remains open until the dependency checksum discrepancy is resolved from trusted registry metadata, Cargo.lock is generated from a clean verified build, locked tests pass, and the acceptance report records actual evidence.
+
+## Phase 02 completion gate
+
+Phase 02 remains open until formatting, Clippy, workspace tests, PostgreSQL migration and transaction integration tests, startup/shutdown behavior, and the acceptance report all pass in CI.
