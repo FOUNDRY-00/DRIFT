@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+use serde_json::Value;
 use sqlx::{
     postgres::{PgPool, PgPoolOptions},
     Postgres, Transaction,
@@ -23,12 +24,15 @@ pub enum SqlValue {
     Uuid(Uuid),
     /// Opaque binary value.
     Bytes(Vec<u8>),
+    /// JSON value, bound as PostgreSQL JSONB.
+    Json(Value),
 }
 
-/// Parameterized SQL command.
+/// Parameterized SQL command or query.
 ///
 /// SQL text must be a developer-owned statement with positional placeholders.
 /// Untrusted values belong in parameters, never interpolated into SQL text.
+/// JSON reads must select a single JSON/JSONB column per row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SqlStatement {
     /// Trusted SQL statement text.
@@ -84,6 +88,12 @@ pub trait Database: Send + Sync {
 pub trait DatabaseTransaction: Send {
     /// Execute one parameterized command inside this transaction.
     async fn execute(&mut self, statement: SqlStatement) -> Result<u64, DatabaseError>;
+
+    /// Fetch at most one JSON/JSONB value inside this transaction.
+    async fn fetch_optional_json(&mut self, statement: SqlStatement) -> Result<Option<Value>, DatabaseError>;
+
+    /// Fetch all JSON/JSONB values inside this transaction.
+    async fn fetch_all_json(&mut self, statement: SqlStatement) -> Result<Vec<Value>, DatabaseError>;
 
     /// Commit the transaction.
     async fn commit(self: Box<Self>) -> Result<(), DatabaseError>;
@@ -153,6 +163,7 @@ impl DatabaseTransaction for PgTransaction {
                 SqlValue::Boolean(value) => query.bind(value),
                 SqlValue::Uuid(value) => query.bind(value),
                 SqlValue::Bytes(value) => query.bind(value),
+                SqlValue::Json(value) => query.bind(value),
             };
         }
         let transaction = self.inner.as_mut().ok_or(DatabaseError::TransactionClosed)?;
@@ -161,6 +172,38 @@ impl DatabaseTransaction for PgTransaction {
             .await
             .map(|result| result.rows_affected())
             .map_err(DatabaseError::Driver)
+    }
+
+    async fn fetch_optional_json(&mut self, statement: SqlStatement) -> Result<Option<Value>, DatabaseError> {
+        let mut query = sqlx::query_scalar::<_, Value>(&statement.sql);
+        for parameter in statement.parameters {
+            query = match parameter {
+                SqlValue::Text(value) => query.bind(value),
+                SqlValue::I64(value) => query.bind(value),
+                SqlValue::Boolean(value) => query.bind(value),
+                SqlValue::Uuid(value) => query.bind(value),
+                SqlValue::Bytes(value) => query.bind(value),
+                SqlValue::Json(value) => query.bind(value),
+            };
+        }
+        let transaction = self.inner.as_mut().ok_or(DatabaseError::TransactionClosed)?;
+        query.fetch_optional(&mut **transaction).await.map_err(DatabaseError::Driver)
+    }
+
+    async fn fetch_all_json(&mut self, statement: SqlStatement) -> Result<Vec<Value>, DatabaseError> {
+        let mut query = sqlx::query_scalar::<_, Value>(&statement.sql);
+        for parameter in statement.parameters {
+            query = match parameter {
+                SqlValue::Text(value) => query.bind(value),
+                SqlValue::I64(value) => query.bind(value),
+                SqlValue::Boolean(value) => query.bind(value),
+                SqlValue::Uuid(value) => query.bind(value),
+                SqlValue::Bytes(value) => query.bind(value),
+                SqlValue::Json(value) => query.bind(value),
+            };
+        }
+        let transaction = self.inner.as_mut().ok_or(DatabaseError::TransactionClosed)?;
+        query.fetch_all(&mut **transaction).await.map_err(DatabaseError::Driver)
     }
 
     async fn commit(mut self: Box<Self>) -> Result<(), DatabaseError> {
@@ -181,6 +224,7 @@ pub struct DatabaseHandle(pub std::sync::Arc<dyn Database>);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn rejects_empty_sql() {
@@ -195,5 +239,52 @@ mod tests {
         );
         assert_eq!(statement.as_ref().map(|value| value.parameters.len()), Ok(1));
         assert!(!statement.as_ref().is_ok_and(|value| value.sql.contains("user input")));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a live PostgreSQL service; CI runs this explicitly"]
+    async fn postgres_migrations_and_transactions_are_real() -> Result<(), Box<dyn std::error::Error>> {
+        let database_url = std::env::var("DRIFT_TEST_DATABASE_URL")?;
+        let database = PgDatabase::connect(&database_url).await?;
+
+        let committed_key = format!("phase02-commit-{}", Uuid::new_v4());
+        let mut transaction = database.begin().await?;
+        transaction.execute(SqlStatement::new(
+            "INSERT INTO drift_platform_metadata(key, value) VALUES ($1, $2)",
+            vec![SqlValue::Text(committed_key.clone()), SqlValue::Json(json!({"committed": true}))],
+        )?).await?;
+        transaction.commit().await?;
+
+        let mut read_transaction = database.begin().await?;
+        let committed = read_transaction.fetch_optional_json(SqlStatement::new(
+            "SELECT value FROM drift_platform_metadata WHERE key = $1",
+            vec![SqlValue::Text(committed_key.clone())],
+        )?).await?;
+        assert_eq!(committed, Some(json!({"committed": true})));
+        read_transaction.rollback().await?;
+
+        let rolled_back_key = format!("phase02-rollback-{}", Uuid::new_v4());
+        let mut transaction = database.begin().await?;
+        transaction.execute(SqlStatement::new(
+            "INSERT INTO drift_platform_metadata(key, value) VALUES ($1, $2)",
+            vec![SqlValue::Text(rolled_back_key.clone()), SqlValue::Json(json!({"rolled_back": true}))],
+        )?).await?;
+        transaction.rollback().await?;
+
+        let mut verify_transaction = database.begin().await?;
+        let rolled_back = verify_transaction.fetch_optional_json(SqlStatement::new(
+            "SELECT value FROM drift_platform_metadata WHERE key = $1",
+            vec![SqlValue::Text(rolled_back_key)],
+        )?).await?;
+        assert_eq!(rolled_back, None);
+        verify_transaction.rollback().await?;
+
+        let mut cleanup = database.begin().await?;
+        cleanup.execute(SqlStatement::new(
+            "DELETE FROM drift_platform_metadata WHERE key = $1",
+            vec![SqlValue::Text(committed_key)],
+        )?).await?;
+        cleanup.commit().await?;
+        Ok(())
     }
 }
