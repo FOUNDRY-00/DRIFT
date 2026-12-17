@@ -9,15 +9,19 @@ pub mod persistence;
 pub mod shutdown;
 pub mod tasks;
 
-use std::{env, io, net::TcpListener, sync::Arc, time::Duration};
+use std::{env, io, net::TcpListener, sync::Arc};
 
-use drift_foundation::{DriftConfig, config::ConfigError, telemetry::{TelemetryError, init_telemetry}};
+use drift_foundation::{
+    DriftConfig,
+    config::ConfigError,
+    telemetry::{TelemetryError, init_telemetry},
+};
 use thiserror::Error;
 use tokio::time::timeout_at;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    contracts::{ModuleContext, ServiceRegistry},
+    contracts::{ContractError, ModuleContext, ServiceRegistry},
     events::EventBus,
     health::HealthService,
     modules::{CoreModule, ModuleError, ModuleRegistry},
@@ -41,6 +45,9 @@ pub enum PlatformError {
     /// A module failed to register, start, or stop.
     #[error(transparent)]
     Module(#[from] ModuleError),
+    /// A typed service contract failed.
+    #[error(transparent)]
+    Contract(#[from] ContractError),
     /// A background task failed or exceeded the shutdown budget.
     #[error(transparent)]
     Task(#[from] TaskError),
