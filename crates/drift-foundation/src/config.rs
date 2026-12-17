@@ -36,10 +36,18 @@ impl FromStr for Environment {
 pub enum ConfigError {
     /// Environment variable contains invalid Unicode.
     #[error("environment variable {key} is not valid Unicode")]
-    InvalidUnicode { key: &'static str },
+    InvalidUnicode {
+        /// Name of the environment variable.
+        key: &'static str,
+    },
     /// A configured value cannot be parsed or is outside its supported range.
     #[error("invalid configuration for {key}: {reason}")]
-    InvalidValue { key: &'static str, reason: String },
+    InvalidValue {
+        /// Name of the invalid environment variable.
+        key: &'static str,
+        /// Safe explanation of the validation failure.
+        reason: String,
+    },
 }
 
 /// Validated settings shared by DRIFT processes.
@@ -71,6 +79,11 @@ impl Default for DriftConfig {
 
 impl DriftConfig {
     /// Load DRIFT_* environment variables and validate the result.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an environment variable cannot be decoded, parsed,
+    /// or if the resulting configuration violates a validation rule.
     pub fn from_env() -> Result<Self, ConfigError> {
         let defaults = Self::default();
         let service_name = read_string("DRIFT_SERVICE_NAME")?.unwrap_or(defaults.service_name);
@@ -100,6 +113,11 @@ impl DriftConfig {
     }
 
     /// Reject invalid configuration before a process starts.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a configured value is outside its supported range
+    /// or the tracing filter cannot be parsed.
     pub fn validate(&self) -> Result<(), ConfigError> {
         if self.service_name.trim().is_empty() || self.service_name.len() > 64 {
             return Err(ConfigError::InvalidValue {
