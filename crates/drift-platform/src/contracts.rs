@@ -2,7 +2,7 @@
 
 use std::{
     any::{Any, TypeId},
-    collections::{HashMap, hash_map::Entry},
+    collections::HashMap,
     sync::{Arc, RwLock},
 };
 
@@ -49,11 +49,11 @@ impl ServiceRegistry {
             .write()
             .map_err(|_| ContractError::RegistryPoisoned)?;
         match entries.entry(TypeId::of::<T>()) {
-            Entry::Vacant(entry) => {
+            std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(Arc::new(service));
                 Ok(())
             }
-            Entry::Occupied(_) => Err(ContractError::DuplicateService),
+            std::collections::hash_map::Entry::Occupied(_) => Err(ContractError::DuplicateService),
         }
     }
 
