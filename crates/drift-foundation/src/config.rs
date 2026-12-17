@@ -119,8 +119,8 @@ mod tests {
     }
     #[test]
     fn parses_environment_aliases() {
-        assert_eq!(Environment::from_str("prod"), Ok(Environment::Production));
-        assert_eq!(Environment::from_str("dev"), Ok(Environment::Development));
+        assert!(matches!(Environment::from_str("prod"), Ok(Environment::Production)));
+        assert!(matches!(Environment::from_str("dev"), Ok(Environment::Development)));
     }
     #[test]
     fn rejects_unknown_environment() {
