@@ -10,16 +10,19 @@ pub struct DriftId(Uuid);
 
 impl DriftId {
     /// Generate a random UUID v4 identifier.
+    #[must_use]
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
 
     /// Wrap an existing UUID without changing its value.
+    #[must_use]
     pub const fn from_uuid(value: Uuid) -> Self {
         Self(value)
     }
 
     /// Return the underlying UUID.
+    #[must_use]
     pub const fn as_uuid(&self) -> &Uuid {
         &self.0
     }
