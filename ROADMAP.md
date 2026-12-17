@@ -6,7 +6,7 @@ This file tracks repository execution status. The master build directive remains
 |---|---|---|
 | 00 | Governance and architecture | Initial repository documents established; review open |
 | 01 | Workspace, configuration, logging, errors, shared types, versioning, dependencies, CI, formatting, static analysis, tests | Implementation committed; acceptance open pending verified lockfile and clean locked build |
-| 02 | Bootstrap, module registration, internal contracts, API and event lifecycles, persistence and transactions, tasks, health, shutdown | Implementation branch created; CI and PostgreSQL integration verification pending |
+| 02 | Bootstrap, module registration, internal contracts, API and event lifecycles, persistence and transactions, tasks, health, shutdown | Implementation CI-verified; PR open and unmerged; production hardening follow-ups documented |
 | 03 | Accounts and authentication | Not started |
 | 04–20 | Platform capabilities, clients, infrastructure, security, and release | Not started |
 
