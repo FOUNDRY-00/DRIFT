@@ -27,13 +27,22 @@
 - [x] Supervised background tasks with cooperative cancellation, join/error collection, and bounded shutdown.
 - [x] Liveness independent of dependencies and readiness gated on PostgreSQL connectivity.
 - [x] SIGINT/Ctrl-C and Unix SIGTERM graceful shutdown handling.
-- [x] Unit and router tests for service contracts, event ordering, module ordering, task cancellation, SQL statement validation, and health behavior.
-- [x] Ignored live PostgreSQL integration test for schema migration, parameterized writes, committed reads, and rollback behavior.
+- [x] Unit and router tests for service contracts, event ordering, module ordering, module rollback, dependency-cycle detection, task cancellation, SQL statement validation, and health behavior.
+- [x] Live PostgreSQL integration test for schema migration, parameterized writes, committed reads, and rollback behavior.
 - [x] CI PostgreSQL service and explicit execution of the database integration test.
 
 ## Verification status
 
-Implementation is committed to the phase branch. Acceptance remains pending until the branch CI run completes successfully. No successful compiler, lint, unit-test, or database-integration result is claimed before the workflow reports it.
+<badge>PASS</badge>
+
+Verified by GitHub Actions run 50110428554 on implementation commit 76c47e02a7e0666313247dae33ad1710cfb45e5e:
+
+- cargo fmt --all -- --check — passed.
+- cargo clippy --workspace --all-targets --all-features -- -D clippy::all — passed.
+- cargo test --workspace --all-features — passed.
+- cargo test -p drift-platform --all-features -- --ignored — passed against PostgreSQL 16.
+
+The implementation branch is CI-verified. The pull request remains open and unmerged; this report does not claim production deployment or acceptance of Phase 01.
 
 ## Operational contract
 
@@ -48,13 +57,11 @@ Implementation is committed to the phase branch. Acceptance remains pending unti
 - Background tasks must observe the supervisor cancellation token and finish within the process shutdown budget.
 - API version v1 is explicit in route paths and response headers.
 
-## Remaining limitations and next gates
+## Remaining hardening beyond the verified Phase 02 scope
 
-1. Run branch CI and resolve every compiler, lint, unit-test, and integration-test failure.
-2. Verify module rollback behavior with an injected startup failure and dependency-cycle test.
-3. Exercise shutdown under active HTTP requests and non-cooperative background tasks.
-4. Add request-body limits, timeout policy, and API error envelopes before exposing non-health endpoints.
-5. Add durable event delivery/outbox only with the domain transaction design that requires it.
-6. Resolve the Phase 01 Cargo.lock checksum integrity gate independently; do not bypass checksum verification.
+1. Add a process-level test for graceful draining with active HTTP requests and a non-cooperative background task.
+2. Add request-body limits, endpoint timeout policy, and structured API error envelopes before exposing non-health endpoints.
+3. Add durable event delivery/outbox only with the domain transaction design that requires it.
+4. Resolve the Phase 01 Cargo.lock checksum integrity gate independently; do not bypass checksum verification.
 
 No production deployment, multi-node event delivery, durable queue, authentication, authorization, or distributed transaction guarantee is claimed.
