@@ -144,25 +144,22 @@ mod tests {
             Arc::new(TestDatabase { ready: true }),
         ));
         let app = router(health, EventBus::default());
-        let request = Request::builder()
-            .uri("/api/v1/health/live")
-            .body(Body::empty());
-        assert!(request.is_ok());
-        if let Ok(request) = request {
-            let response = app.oneshot(request).await;
-            assert!(response.is_ok());
-            if let Ok(response) = response {
-                assert_eq!(response.status(), StatusCode::OK);
-                assert!(response.headers().contains_key("x-request-id"));
-                assert_eq!(
-                    response
-                        .headers()
-                        .get("x-drift-api-version")
-                        .and_then(|v| v.to_str().ok()),
-                    Some("v1")
-                );
-            }
-        }
+        let mut request = Request::new(Body::empty());
+        *request.uri_mut() = axum::http::Uri::from_static("/api/v1/health/live");
+        let response = app.oneshot(request).await;
+        let response = match response {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.headers().contains_key("x-request-id"));
+        assert_eq!(
+            response
+                .headers()
+                .get("x-drift-api-version")
+                .and_then(|value| value.to_str().ok()),
+            Some("v1")
+        );
     }
 
     #[tokio::test]
@@ -172,16 +169,13 @@ mod tests {
             Arc::new(TestDatabase { ready: false }),
         ));
         let app = router(health, EventBus::default());
-        let request = Request::builder()
-            .uri("/api/v1/health/ready")
-            .body(Body::empty());
-        assert!(request.is_ok());
-        if let Ok(request) = request {
-            let response = app.oneshot(request).await;
-            assert!(response.is_ok());
-            if let Ok(response) = response {
-                assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-            }
-        }
+        let mut request = Request::new(Body::empty());
+        *request.uri_mut() = axum::http::Uri::from_static("/api/v1/health/ready");
+        let response = app.oneshot(request).await;
+        let response = match response {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }
