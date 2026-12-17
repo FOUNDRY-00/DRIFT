@@ -17,6 +17,11 @@ pub enum TelemetryError {
 }
 
 /// Install the process-wide JSON tracing subscriber; call once during startup.
+///
+/// # Errors
+///
+/// Returns an error if the filter is invalid or another global subscriber
+/// has already been installed in this process.
 pub fn init_telemetry(config: &DriftConfig) -> Result<(), TelemetryError> {
     let filter = EnvFilter::try_new(&config.log_filter)
         .map_err(|error| TelemetryError::InvalidFilter(error.to_string()))?;
