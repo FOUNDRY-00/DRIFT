@@ -149,7 +149,7 @@ mod tests {
         assert_eq!(first.as_ref().map(|receipt| receipt.envelope.sequence), Ok(1));
         assert_eq!(second.as_ref().map(|receipt| receipt.envelope.sequence), Ok(2));
         let received = receiver.recv().await;
-        assert_eq!(received.as_ref().map(|event| event.correlation_id), Ok(Some(correlation_id)));
+        assert_eq!(received.ok().map(|event| event.correlation_id), Some(Some(correlation_id)));
     }
 
     #[test]
