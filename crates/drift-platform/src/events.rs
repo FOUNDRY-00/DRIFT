@@ -112,13 +112,18 @@ impl EventBus {
             return Err(EventError::InvalidEventType);
         }
 
-        let previous = self
-            .inner
-            .sequence
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-                current.checked_add(1)
-            })
-            .map_err(|_| EventError::SequenceExhausted)?;
+        let sequence = loop {
+            let current = self.inner.sequence.load(Ordering::Relaxed);
+            let next = current.checked_add(1).ok_or(EventError::SequenceExhausted)?;
+            if self.inner.sequence.compare_exchange_weak(
+                current,
+                next,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ).is_ok() {
+                break next;
+            }
+        };
         let occurred_at_unix_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -127,7 +132,7 @@ impl EventBus {
         let envelope = EventEnvelope {
             event_id: Uuid::new_v4(),
             schema_version: 1,
-            sequence: previous + 1,
+            sequence,
             event_type,
             occurred_at_unix_ms,
             correlation_id,
