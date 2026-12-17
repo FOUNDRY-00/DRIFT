@@ -113,6 +113,7 @@ pub async fn run() -> Result<(), PlatformError> {
     tokio::pin!(server);
 
     let mut shutdown_deadline: Option<tokio::time::Instant> = None;
+    let mut shutdown_signal_error: Option<io::Error> = None;
     let server_result = tokio::select! {
         result = &mut server => result.map_err(PlatformError::Server),
         signal_result = shutdown_signal() => {
@@ -126,6 +127,7 @@ pub async fn run() -> Result<(), PlatformError> {
                 },
                 Err(error) => {
                     tracing::error!(%error, "shutdown signal handler failed");
+                    shutdown_signal_error = Some(error);
                     match timeout_at(deadline, &mut server).await {
                         Ok(result) => result.map_err(PlatformError::Server),
                         Err(_) => Err(PlatformError::ServerDrainTimeout),
@@ -143,6 +145,9 @@ pub async fn run() -> Result<(), PlatformError> {
     let task_result = tasks.shutdown(remaining).await;
     let module_result = module_runtime.shutdown(remaining).await;
 
+    if let Some(error) = shutdown_signal_error {
+        return Err(PlatformError::OperatingSystem(error));
+    }
     server_result?;
     task_result?;
     module_result?;
