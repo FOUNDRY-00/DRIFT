@@ -4,7 +4,7 @@ resolver = "2"
 
 [workspace.package]
 edition = "2024"
-license = "UNLICENSED"
+license = "LicenseRef-Proprietary"
 rust-version = "1.85"
 version = "0.1.0"
 authors = ["FOUNDRY-00"]
@@ -13,8 +13,8 @@ repository = "https://github.com/FOUNDRY-00/DRIFT"
 [workspace.dependencies]
 thiserror = "2.0"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-uuid = { version = "1.12", features = ["v4", "serde"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+uuid = { version = "1.12", features = ["v4"] }
 
 [profile.release]
 lto = "thin"
