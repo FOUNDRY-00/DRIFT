@@ -111,8 +111,12 @@ pub async fn run() -> Result<(), PlatformError> {
     );
 
     let shutdown_token = CancellationToken::new();
-    let server = axum::serve(listener, router)
-        .with_graceful_shutdown(shutdown_token.clone().cancelled_owned());
+    let server_shutdown = shutdown_token.clone();
+    let server = async move {
+        axum::serve(listener, router)
+            .with_graceful_shutdown(server_shutdown.cancelled_owned())
+            .await
+    };
     tokio::pin!(server);
 
     let mut shutdown_deadline: Option<tokio::time::Instant> = None;
