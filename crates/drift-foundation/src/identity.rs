@@ -27,7 +27,7 @@ mod tests {
     #[test]
     fn generated_ids_round_trip() {
         let id = DriftId::new();
-        assert_eq!(id.to_string().parse::<DriftId>(), Ok(id));
+        assert!(matches!(id.to_string().parse::<DriftId>(), Ok(parsed) if parsed == id));
     }
     #[test]
     fn generated_ids_are_distinct() { assert_ne!(DriftId::new(), DriftId::new()); }
