@@ -237,7 +237,7 @@ mod tests {
             "INSERT INTO sample(value) VALUES ($1)",
             vec![SqlValue::Text("user input".into())],
         );
-        assert_eq!(statement.as_ref().map(|value| value.parameters.len()), Ok(1));
+        assert_eq!(statement.as_ref().map(|value| value.parameters.len()).ok(), Some(1));
         assert!(!statement.as_ref().is_ok_and(|value| value.sql.contains("user input")));
     }
 
