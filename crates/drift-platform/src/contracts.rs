@@ -2,7 +2,7 @@
 
 use std::{
     any::{Any, TypeId},
-    collections::HashMap,
+    collections::{HashMap, hash_map::Entry},
     sync::{Arc, RwLock},
 };
 
@@ -48,12 +48,13 @@ impl ServiceRegistry {
             .entries
             .write()
             .map_err(|_| ContractError::RegistryPoisoned)?;
-        let key = TypeId::of::<T>();
-        if entries.contains_key(&key) {
-            return Err(ContractError::DuplicateService);
+        match entries.entry(TypeId::of::<T>()) {
+            Entry::Vacant(entry) => {
+                entry.insert(Arc::new(service));
+                Ok(())
+            }
+            Entry::Occupied(_) => Err(ContractError::DuplicateService),
         }
-        entries.insert(key, Arc::new(service));
-        Ok(())
     }
 
     /// Resolve a previously registered service by its concrete type.
