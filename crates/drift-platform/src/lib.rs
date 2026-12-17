@@ -84,6 +84,12 @@ pub async fn run() -> Result<(), PlatformError> {
     let database = Arc::new(PgDatabase::connect(&database_url).await?);
     let database_contract: Arc<dyn Database> = database;
 
+    // Acquire the listening socket before starting modules so a bind failure
+    // cannot leave already-started module resources behind.
+    let listener = TcpListener::bind(config.bind_address)?;
+    listener.set_nonblocking(true)?;
+    let listener = tokio::net::TcpListener::from_std(listener)?;
+
     let services = ServiceRegistry::default();
     services.register(DatabaseHandle(database_contract))?;
 
@@ -97,9 +103,6 @@ pub async fn run() -> Result<(), PlatformError> {
     let health = services.resolve::<HealthService>()?;
     let router = api::router(health, events);
 
-    let listener = TcpListener::bind(config.bind_address)?;
-    listener.set_nonblocking(true)?;
-    let listener = tokio::net::TcpListener::from_std(listener)?;
     tracing::info!(
         service = %config.service_name,
         address = %config.bind_address,
