@@ -134,14 +134,16 @@ mod tests {
             Arc::new(TestDatabase { ready: true }),
         ));
         let app = router(health, EventBus::default());
-        let response = app.oneshot(
-            Request::builder().uri("/api/v1/health/live").body(Body::empty()).expect("valid request"),
-        ).await;
-        assert!(response.is_ok());
-        if let Ok(response) = response {
-            assert_eq!(response.status(), StatusCode::OK);
-            assert!(response.headers().contains_key("x-request-id"));
-            assert_eq!(response.headers().get("x-drift-api-version").and_then(|v| v.to_str().ok()), Some("v1"));
+        let request = Request::builder().uri("/api/v1/health/live").body(Body::empty());
+        assert!(request.is_ok());
+        if let Ok(request) = request {
+            let response = app.oneshot(request).await;
+            assert!(response.is_ok());
+            if let Ok(response) = response {
+                assert_eq!(response.status(), StatusCode::OK);
+                assert!(response.headers().contains_key("x-request-id"));
+                assert_eq!(response.headers().get("x-drift-api-version").and_then(|v| v.to_str().ok()), Some("v1"));
+            }
         }
     }
 
@@ -152,12 +154,14 @@ mod tests {
             Arc::new(TestDatabase { ready: false }),
         ));
         let app = router(health, EventBus::default());
-        let response = app.oneshot(
-            Request::builder().uri("/api/v1/health/ready").body(Body::empty()).expect("valid request"),
-        ).await;
-        assert!(response.is_ok());
-        if let Ok(response) = response {
-            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let request = Request::builder().uri("/api/v1/health/ready").body(Body::empty());
+        assert!(request.is_ok());
+        if let Ok(request) = request {
+            let response = app.oneshot(request).await;
+            assert!(response.is_ok());
+            if let Ok(response) = response {
+                assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            }
         }
     }
 }
