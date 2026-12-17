@@ -33,7 +33,7 @@
 
 ## Verification status
 
-<badge>PASS</badge>
+**Verification result: PASS**
 
 Verified by GitHub Actions run 50110428554 on implementation commit 76c47e02a7e0666313247dae33ad1710cfb45e5e:
 
