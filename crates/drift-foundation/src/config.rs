@@ -214,4 +214,14 @@ mod tests {
     fn rejects_unknown_environment() {
         assert!(Environment::from_str("staging").is_err());
     }
+
+    #[test]
+    fn rejects_malformed_bind_address() {
+        assert!(parse_value::<SocketAddr>("DRIFT_BIND_ADDRESS", "not-an-address").is_err());
+    }
+
+    #[test]
+    fn rejects_non_numeric_shutdown_budget() {
+        assert!(parse_value::<u64>("DRIFT_SHUTDOWN_GRACE_SECS", "many").is_err());
+    }
 }
