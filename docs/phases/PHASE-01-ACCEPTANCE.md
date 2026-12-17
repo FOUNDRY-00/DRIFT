@@ -14,7 +14,7 @@
 
 ## Verification status
 
-PARTIALLY VERIFIED. GitHub Actions run 50102975956 completed successfully for commit eb5078b346c33c794f8f6e5b84f20f39fdc15078. Formatting, Clippy, and the workspace test command all passed in that run. Cargo.lock is now committed. The locked CI run must pass before Phase 01 is accepted.
+PARTIALLY VERIFIED. GitHub Actions run 50102975956 completed successfully for commit eb5078b346c33c794f8f6e5b84f20f39fdc15078. Formatting, Clippy, and the workspace test command all passed in that run. A generated Cargo.lock candidate was rejected by a clean locked CI run because the registry checksum for syn v3.0.10 differed from the locked value. The unverified lockfile was removed rather than weakening integrity checks. Deterministic dependency locking remains an open acceptance gate.
 
 ## Required closure evidence
 
