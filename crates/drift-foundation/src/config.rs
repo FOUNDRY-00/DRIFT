@@ -39,10 +39,7 @@ pub enum ConfigError {
     InvalidUnicode { key: &'static str },
     /// A configured value cannot be parsed or is outside its supported range.
     #[error("invalid configuration for {key}: {reason}")]
-    InvalidValue {
-        key: &'static str,
-        reason: String,
-    },
+    InvalidValue { key: &'static str, reason: String },
 }
 
 /// Validated settings shared by DRIFT processes.
@@ -76,8 +73,7 @@ impl DriftConfig {
     /// Load DRIFT_* environment variables and validate the result.
     pub fn from_env() -> Result<Self, ConfigError> {
         let defaults = Self::default();
-        let service_name =
-            read_string("DRIFT_SERVICE_NAME")?.unwrap_or(defaults.service_name);
+        let service_name = read_string("DRIFT_SERVICE_NAME")?.unwrap_or(defaults.service_name);
         let environment = read_string("DRIFT_ENVIRONMENT")?
             .map(|value| Environment::from_str(&value))
             .transpose()?
@@ -86,8 +82,7 @@ impl DriftConfig {
             .map(|value| parse_value("DRIFT_BIND_ADDRESS", &value))
             .transpose()?
             .unwrap_or(defaults.bind_address);
-        let log_filter =
-            read_string("DRIFT_LOG_FILTER")?.unwrap_or(defaults.log_filter);
+        let log_filter = read_string("DRIFT_LOG_FILTER")?.unwrap_or(defaults.log_filter);
         let shutdown_seconds = read_string("DRIFT_SHUTDOWN_GRACE_SECS")?
             .map(|value| parse_value::<u64>("DRIFT_SHUTDOWN_GRACE_SECS", &value))
             .transpose()?
@@ -142,10 +137,12 @@ fn parse_value<T: FromStr>(key: &'static str, value: &str) -> Result<T, ConfigEr
 where
     T::Err: std::fmt::Display,
 {
-    value.parse().map_err(|error: T::Err| ConfigError::InvalidValue {
-        key,
-        reason: error.to_string(),
-    })
+    value
+        .parse()
+        .map_err(|error: T::Err| ConfigError::InvalidValue {
+            key,
+            reason: error.to_string(),
+        })
 }
 
 #[cfg(test)]
