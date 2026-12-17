@@ -44,7 +44,10 @@ impl ServiceRegistry {
     where
         T: Any + Send + Sync,
     {
-        let mut entries = self.entries.write().map_err(|_| ContractError::RegistryPoisoned)?;
+        let mut entries = self
+            .entries
+            .write()
+            .map_err(|_| ContractError::RegistryPoisoned)?;
         let key = TypeId::of::<T>();
         if entries.contains_key(&key) {
             return Err(ContractError::DuplicateService);
@@ -63,13 +66,16 @@ impl ServiceRegistry {
     where
         T: Any + Send + Sync,
     {
-        let service = self.entries
+        let service = self
+            .entries
             .read()
             .map_err(|_| ContractError::RegistryPoisoned)?
             .get(&TypeId::of::<T>())
             .cloned()
             .ok_or(ContractError::MissingService)?;
-        service.downcast::<T>().map_err(|_| ContractError::MissingService)
+        service
+            .downcast::<T>()
+            .map_err(|_| ContractError::MissingService)
     }
 
     /// Return the number of registered concrete service types.
@@ -108,12 +114,12 @@ pub struct ModuleContext {
 impl ModuleContext {
     /// Construct a module context from the process-owned infrastructure.
     #[must_use]
-    pub fn new(
-        services: ServiceRegistry,
-        events: EventBus,
-        tasks: Arc<TaskSupervisor>,
-    ) -> Self {
-        Self { services, events, tasks }
+    pub fn new(services: ServiceRegistry, events: EventBus, tasks: Arc<TaskSupervisor>) -> Self {
+        Self {
+            services,
+            events,
+            tasks,
+        }
     }
 }
 
@@ -125,13 +131,24 @@ mod tests {
     fn registers_and_resolves_a_service_once() {
         let registry = ServiceRegistry::default();
         assert!(registry.register(String::from("service")).is_ok());
-        assert_eq!(registry.resolve::<String>().map(|value| value.as_str().to_owned()), Ok("service".into()));
-        assert_eq!(registry.register(String::from("duplicate")), Err(ContractError::DuplicateService));
+        assert_eq!(
+            registry
+                .resolve::<String>()
+                .map(|value| value.as_str().to_owned()),
+            Ok("service".into())
+        );
+        assert_eq!(
+            registry.register(String::from("duplicate")),
+            Err(ContractError::DuplicateService)
+        );
     }
 
     #[test]
     fn missing_service_is_reported() {
         let registry = ServiceRegistry::default();
-        assert_eq!(registry.resolve::<u64>().err(), Some(ContractError::MissingService));
+        assert_eq!(
+            registry.resolve::<u64>().err(),
+            Some(ContractError::MissingService)
+        );
     }
 }

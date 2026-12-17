@@ -14,7 +14,10 @@ impl HealthService {
     /// Construct the health service for one process identity and database contract.
     #[must_use]
     pub fn new(service_name: impl Into<String>, database: Arc<dyn Database>) -> Self {
-        Self { service_name: service_name.into(), database }
+        Self {
+            service_name: service_name.into(),
+            database,
+        }
     }
 
     /// Return the service identity used in health responses.

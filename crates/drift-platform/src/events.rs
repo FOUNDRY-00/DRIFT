@@ -112,8 +112,12 @@ impl EventBus {
             return Err(EventError::InvalidEventType);
         }
 
-        let previous = self.inner.sequence
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
+        let previous = self
+            .inner
+            .sequence
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                current.checked_add(1)
+            })
             .map_err(|_| EventError::SequenceExhausted)?;
         let occurred_at_unix_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -130,7 +134,10 @@ impl EventBus {
             payload,
         };
         let subscriber_count = self.inner.sender.send(envelope.clone()).unwrap_or(0);
-        Ok(PublishReceipt { envelope, subscriber_count })
+        Ok(PublishReceipt {
+            envelope,
+            subscriber_count,
+        })
     }
 }
 
@@ -146,10 +153,19 @@ mod tests {
         let correlation_id = Uuid::new_v4();
         let first = bus.publish("test.created", Some(correlation_id), json!({"id": 1}));
         let second = bus.publish("test.updated", Some(correlation_id), json!({"id": 1}));
-        assert_eq!(first.as_ref().map(|receipt| receipt.envelope.sequence), Ok(1));
-        assert_eq!(second.as_ref().map(|receipt| receipt.envelope.sequence), Ok(2));
+        assert_eq!(
+            first.as_ref().map(|receipt| receipt.envelope.sequence),
+            Ok(1)
+        );
+        assert_eq!(
+            second.as_ref().map(|receipt| receipt.envelope.sequence),
+            Ok(2)
+        );
         let received = receiver.recv().await;
-        assert_eq!(received.ok().map(|event| event.correlation_id), Some(Some(correlation_id)));
+        assert_eq!(
+            received.ok().map(|event| event.correlation_id),
+            Some(Some(correlation_id))
+        );
     }
 
     #[test]

@@ -63,7 +63,11 @@ async fn readiness(
         service: health.service_name().to_owned(),
         api_version: API_VERSION,
     };
-    let status = if ready { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
+    let status = if ready {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
     (status, Json(response))
 }
 
@@ -75,7 +79,9 @@ async fn request_lifecycle(
     let request_id = Uuid::new_v4();
     let method = request.method().as_str().to_owned();
     let started = Instant::now();
-    request.extensions_mut().insert(RequestMetadata { request_id });
+    request
+        .extensions_mut()
+        .insert(RequestMetadata { request_id });
 
     let mut response = next.run(request).await;
     let status = response.status().as_u16();
@@ -120,7 +126,11 @@ mod tests {
     #[async_trait]
     impl Database for TestDatabase {
         async fn ping(&self) -> Result<(), DatabaseError> {
-            if self.ready { Ok(()) } else { Err(DatabaseError::InvalidStatement) }
+            if self.ready {
+                Ok(())
+            } else {
+                Err(DatabaseError::InvalidStatement)
+            }
         }
         async fn begin(&self) -> Result<Box<dyn DatabaseTransaction>, DatabaseError> {
             Err(DatabaseError::InvalidStatement)
@@ -134,7 +144,9 @@ mod tests {
             Arc::new(TestDatabase { ready: true }),
         ));
         let app = router(health, EventBus::default());
-        let request = Request::builder().uri("/api/v1/health/live").body(Body::empty());
+        let request = Request::builder()
+            .uri("/api/v1/health/live")
+            .body(Body::empty());
         assert!(request.is_ok());
         if let Ok(request) = request {
             let response = app.oneshot(request).await;
@@ -142,7 +154,13 @@ mod tests {
             if let Ok(response) = response {
                 assert_eq!(response.status(), StatusCode::OK);
                 assert!(response.headers().contains_key("x-request-id"));
-                assert_eq!(response.headers().get("x-drift-api-version").and_then(|v| v.to_str().ok()), Some("v1"));
+                assert_eq!(
+                    response
+                        .headers()
+                        .get("x-drift-api-version")
+                        .and_then(|v| v.to_str().ok()),
+                    Some("v1")
+                );
             }
         }
     }
@@ -154,7 +172,9 @@ mod tests {
             Arc::new(TestDatabase { ready: false }),
         ));
         let app = router(health, EventBus::default());
-        let request = Request::builder().uri("/api/v1/health/ready").body(Body::empty());
+        let request = Request::builder()
+            .uri("/api/v1/health/ready")
+            .body(Body::empty());
         assert!(request.is_ok());
         if let Ok(request) = request {
             let response = app.oneshot(request).await;

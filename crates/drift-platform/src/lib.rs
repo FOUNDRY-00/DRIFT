@@ -79,8 +79,8 @@ pub async fn run() -> Result<(), PlatformError> {
     let config = DriftConfig::from_env()?;
     init_telemetry(&config)?;
 
-    let database_url = env::var("DRIFT_DATABASE_URL")
-        .map_err(|_| PlatformError::MissingDatabaseUrl)?;
+    let database_url =
+        env::var("DRIFT_DATABASE_URL").map_err(|_| PlatformError::MissingDatabaseUrl)?;
     let database = Arc::new(PgDatabase::connect(&database_url).await?);
     let database_contract: Arc<dyn Database> = database;
 

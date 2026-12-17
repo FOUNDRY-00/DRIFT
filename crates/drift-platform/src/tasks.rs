@@ -53,11 +53,7 @@ impl TaskSupervisor {
     /// # Errors
     ///
     /// Returns an error when the task name is invalid or shutdown has started.
-    pub async fn spawn<F>(
-        &self,
-        name: impl Into<String>,
-        future: F,
-    ) -> Result<(), TaskError>
+    pub async fn spawn<F>(&self, name: impl Into<String>, future: F) -> Result<(), TaskError>
     where
         F: Future<Output = Result<(), String>> + Send + 'static,
     {
@@ -116,10 +112,12 @@ mod tests {
     async fn cancels_and_joins_a_cooperative_task() {
         let supervisor = TaskSupervisor::default();
         let cancellation = supervisor.cancellation_token();
-        let spawn_result = supervisor.spawn("cooperative-worker", async move {
-            cancellation.cancelled().await;
-            Ok(())
-        }).await;
+        let spawn_result = supervisor
+            .spawn("cooperative-worker", async move {
+                cancellation.cancelled().await;
+                Ok(())
+            })
+            .await;
         assert!(spawn_result.is_ok());
         assert!(supervisor.shutdown(Duration::from_secs(1)).await.is_ok());
         assert!(matches!(

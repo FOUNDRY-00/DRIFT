@@ -15,9 +15,8 @@ pub async fn shutdown_signal() -> io::Result<()> {
 
     #[cfg(unix)]
     {
-        let mut terminate = tokio::signal::unix::signal(
-            tokio::signal::unix::SignalKind::terminate(),
-        )?;
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
         tokio::select! {
             result = ctrl_c => result,
             _ = terminate.recv() => Ok(()),

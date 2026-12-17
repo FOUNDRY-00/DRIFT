@@ -1,10 +1,6 @@
 //! Deterministic module registration, dependency ordering, and lifecycle management.
 
-use std::{
-    collections::HashSet,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use thiserror::Error;
@@ -24,13 +20,20 @@ pub enum ModuleError {
     Duplicate(&'static str),
     /// A declared dependency is not present in the registry.
     #[error("module {module} requires missing module {dependency}")]
-    MissingDependency { module: &'static str, dependency: &'static str },
+    MissingDependency {
+        module: &'static str,
+        dependency: &'static str,
+    },
     /// Module dependencies contain a cycle.
     #[error("module dependency graph contains a cycle")]
     DependencyCycle,
     /// A module failed during registration or startup.
     #[error("module {module} failed during {stage}: {reason}")]
-    Lifecycle { module: &'static str, stage: &'static str, reason: String },
+    Lifecycle {
+        module: &'static str,
+        stage: &'static str,
+        reason: String,
+    },
     /// Module shutdown exceeded its allotted time.
     #[error("module shutdown exceeded the graceful shutdown budget")]
     ShutdownTimeout,
@@ -76,7 +79,11 @@ impl ModuleRegistry {
     ///
     /// Returns Duplicate when a module with the same stable name exists.
     pub fn register(&mut self, module: Arc<dyn PlatformModule>) -> Result<(), ModuleError> {
-        if self.modules.iter().any(|registered| registered.name() == module.name()) {
+        if self
+            .modules
+            .iter()
+            .any(|registered| registered.name() == module.name())
+        {
             return Err(ModuleError::Duplicate(module.name()));
         }
         self.modules.push(module);
@@ -95,11 +102,14 @@ impl ModuleRegistry {
     pub async fn start_all(&self, context: ModuleContext) -> Result<ModuleRuntime, ModuleError> {
         let ordered = self.ordered_modules()?;
         for module in &ordered {
-            module.register(&context).await.map_err(|error| ModuleError::Lifecycle {
-                module: module.name(),
-                stage: "registration",
-                reason: error.to_string(),
-            })?;
+            module
+                .register(&context)
+                .await
+                .map_err(|error| ModuleError::Lifecycle {
+                    module: module.name(),
+                    stage: "registration",
+                    reason: error.to_string(),
+                })?;
         }
 
         let mut started: Vec<Arc<dyn PlatformModule>> = Vec::new();
@@ -128,7 +138,8 @@ impl ModuleRegistry {
     }
 
     fn ordered_modules(&self) -> Result<Vec<Arc<dyn PlatformModule>>, ModuleError> {
-        let known: HashSet<&'static str> = self.modules.iter().map(|module| module.name()).collect();
+        let known: HashSet<&'static str> =
+            self.modules.iter().map(|module| module.name()).collect();
         for module in &self.modules {
             for dependency in module.dependencies() {
                 if !known.contains(dependency) {
@@ -145,7 +156,10 @@ impl ModuleRegistry {
         while ordered.len() < self.modules.len() {
             let next = self.modules.iter().find(|module| {
                 !completed.contains(module.name())
-                    && module.dependencies().iter().all(|dependency| completed.contains(dependency))
+                    && module
+                        .dependencies()
+                        .iter()
+                        .all(|dependency| completed.contains(dependency))
             });
             let Some(module) = next else {
                 return Err(ModuleError::DependencyCycle);
@@ -199,7 +213,9 @@ impl CoreModule {
     /// Construct the core module with the process service identity.
     #[must_use]
     pub fn new(service_name: impl Into<String>) -> Self {
-        Self { service_name: service_name.into() }
+        Self {
+            service_name: service_name.into(),
+        }
     }
 }
 
@@ -249,9 +265,15 @@ mod tests {
 
     #[async_trait]
     impl PlatformModule for RecordingModule {
-        fn name(&self) -> &'static str { self.module_name }
-        fn dependencies(&self) -> &'static [&'static str] { self.required }
-        async fn register(&self, _context: &ModuleContext) -> Result<(), ModuleError> { Ok(()) }
+        fn name(&self) -> &'static str {
+            self.module_name
+        }
+        fn dependencies(&self) -> &'static [&'static str] {
+            self.required
+        }
+        async fn register(&self, _context: &ModuleContext) -> Result<(), ModuleError> {
+            Ok(())
+        }
         async fn start(&self, _context: &ModuleContext) -> Result<(), ModuleError> {
             if self.fail_start {
                 return Err(ModuleError::Lifecycle {
@@ -260,11 +282,15 @@ mod tests {
                     reason: "injected failure".into(),
                 });
             }
-            if let Ok(mut order) = self.order.lock() { order.push(self.module_name); }
+            if let Ok(mut order) = self.order.lock() {
+                order.push(self.module_name);
+            }
             Ok(())
         }
         async fn stop(&self, _context: &ModuleContext) -> Result<(), ModuleError> {
-            if let Ok(mut order) = self.order.lock() { order.push(self.module_name); }
+            if let Ok(mut order) = self.order.lock() {
+                order.push(self.module_name);
+            }
             Ok(())
         }
     }
@@ -281,40 +307,121 @@ mod tests {
     async fn starts_in_dependency_order_and_stops_in_reverse() {
         let order = Arc::new(Mutex::new(Vec::new()));
         let mut registry = ModuleRegistry::default();
-        assert!(registry.register(Arc::new(RecordingModule { module_name: "second", required: &["first"], order: Arc::clone(&order), fail_start: false })).is_ok());
-        assert!(registry.register(Arc::new(RecordingModule { module_name: "first", required: &[], order: Arc::clone(&order), fail_start: false })).is_ok());
+        assert!(
+            registry
+                .register(Arc::new(RecordingModule {
+                    module_name: "second",
+                    required: &["first"],
+                    order: Arc::clone(&order),
+                    fail_start: false
+                }))
+                .is_ok()
+        );
+        assert!(
+            registry
+                .register(Arc::new(RecordingModule {
+                    module_name: "first",
+                    required: &[],
+                    order: Arc::clone(&order),
+                    fail_start: false
+                }))
+                .is_ok()
+        );
         let runtime = registry.start_all(context()).await;
         assert!(runtime.is_ok());
         if let Ok(runtime) = runtime {
             assert!(runtime.shutdown(Duration::from_secs(1)).await.is_ok());
         }
-        assert_eq!(order.lock().map(|value| value.clone()).ok(), Some(vec!["first", "second", "second", "first"]));
+        assert_eq!(
+            order.lock().map(|value| value.clone()).ok(),
+            Some(vec!["first", "second", "second", "first"])
+        );
     }
 
     #[tokio::test]
     async fn rejects_missing_dependencies_before_startup() {
         let order = Arc::new(Mutex::new(Vec::new()));
         let mut registry = ModuleRegistry::default();
-        assert!(registry.register(Arc::new(RecordingModule { module_name: "child", required: &["missing"], order, fail_start: false })).is_ok());
-        assert!(matches!(registry.start_all(context()).await, Err(ModuleError::MissingDependency { .. })));
+        assert!(
+            registry
+                .register(Arc::new(RecordingModule {
+                    module_name: "child",
+                    required: &["missing"],
+                    order,
+                    fail_start: false
+                }))
+                .is_ok()
+        );
+        assert!(matches!(
+            registry.start_all(context()).await,
+            Err(ModuleError::MissingDependency { .. })
+        ));
     }
 
     #[tokio::test]
     async fn rejects_dependency_cycles() {
         let order = Arc::new(Mutex::new(Vec::new()));
         let mut registry = ModuleRegistry::default();
-        assert!(registry.register(Arc::new(RecordingModule { module_name: "left", required: &["right"], order: Arc::clone(&order), fail_start: false })).is_ok());
-        assert!(registry.register(Arc::new(RecordingModule { module_name: "right", required: &["left"], order, fail_start: false })).is_ok());
-        assert!(matches!(registry.start_all(context()).await, Err(ModuleError::DependencyCycle)));
+        assert!(
+            registry
+                .register(Arc::new(RecordingModule {
+                    module_name: "left",
+                    required: &["right"],
+                    order: Arc::clone(&order),
+                    fail_start: false
+                }))
+                .is_ok()
+        );
+        assert!(
+            registry
+                .register(Arc::new(RecordingModule {
+                    module_name: "right",
+                    required: &["left"],
+                    order,
+                    fail_start: false
+                }))
+                .is_ok()
+        );
+        assert!(matches!(
+            registry.start_all(context()).await,
+            Err(ModuleError::DependencyCycle)
+        ));
     }
 
     #[tokio::test]
     async fn rolls_back_started_modules_after_startup_failure() {
         let order = Arc::new(Mutex::new(Vec::new()));
         let mut registry = ModuleRegistry::default();
-        assert!(registry.register(Arc::new(RecordingModule { module_name: "first", required: &[], order: Arc::clone(&order), fail_start: false })).is_ok());
-        assert!(registry.register(Arc::new(RecordingModule { module_name: "second", required: &["first"], order: Arc::clone(&order), fail_start: true })).is_ok());
-        assert!(matches!(registry.start_all(context()).await, Err(ModuleError::Lifecycle { stage: "startup", .. })));
-        assert_eq!(order.lock().map(|value| value.clone()).ok(), Some(vec!["first", "first"]));
+        assert!(
+            registry
+                .register(Arc::new(RecordingModule {
+                    module_name: "first",
+                    required: &[],
+                    order: Arc::clone(&order),
+                    fail_start: false
+                }))
+                .is_ok()
+        );
+        assert!(
+            registry
+                .register(Arc::new(RecordingModule {
+                    module_name: "second",
+                    required: &["first"],
+                    order: Arc::clone(&order),
+                    fail_start: true
+                }))
+                .is_ok()
+        );
+        assert!(matches!(
+            registry.start_all(context()).await,
+            Err(ModuleError::Lifecycle {
+                stage: "startup",
+                ..
+            })
+        ));
+        assert_eq!(
+            order.lock().map(|value| value.clone()).ok(),
+            Some(vec!["first", "first"])
+        );
     }
 }
