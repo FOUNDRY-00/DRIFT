@@ -59,3 +59,8 @@ Responses include X-Request-Id and X-Drift-Api-Version headers. API versioning a
 ## Engineering documents
 
 See ARCHITECTURE.md, ROADMAP.md, SECURITY.md, DEPENDENCIES.md, CONTRIBUTING.md, LICENSE-DECISION.md, CHANGELOG.md, docs/adr, and docs/phases.
+
+
+## Event delivery guarantees
+
+The Phase 02 event bus is process-local broadcast with a bounded 1,024-message subscriber buffer. It does not persist events, replay missed history, or guarantee delivery across restarts. Consumers must handle lag notifications; security audit records and business-critical events must not rely on this bus.
