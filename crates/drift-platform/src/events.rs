@@ -114,13 +114,15 @@ impl EventBus {
 
         let sequence = loop {
             let current = self.inner.sequence.load(Ordering::Relaxed);
-            let next = current.checked_add(1).ok_or(EventError::SequenceExhausted)?;
-            if self.inner.sequence.compare_exchange_weak(
-                current,
-                next,
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            ).is_ok() {
+            let next = current
+                .checked_add(1)
+                .ok_or(EventError::SequenceExhausted)?;
+            if self
+                .inner
+                .sequence
+                .compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+            {
                 break next;
             }
         };
