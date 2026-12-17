@@ -143,7 +143,8 @@ pub async fn run() -> Result<(), PlatformError> {
     let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
 
     let task_result = tasks.shutdown(remaining).await;
-    let module_result = module_runtime.shutdown(remaining).await;
+    let module_remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+    let module_result = module_runtime.shutdown(module_remaining).await;
 
     if let Some(error) = shutdown_signal_error {
         return Err(PlatformError::OperatingSystem(error));
