@@ -92,7 +92,7 @@ pub async fn run() -> Result<(), PlatformError> {
     let context = ModuleContext::new(services.clone(), events.clone(), Arc::clone(&tasks));
 
     let mut registry = ModuleRegistry::default();
-    registry.register(Arc::new(CoreModule))?;
+    registry.register(Arc::new(CoreModule::new(config.service_name.clone())))?;
     let module_runtime = registry.start_all(context).await?;
     let health = services.resolve::<HealthService>()?;
     let router = api::router(health, events);
