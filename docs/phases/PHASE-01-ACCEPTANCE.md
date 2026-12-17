@@ -14,7 +14,7 @@
 
 ## Verification status
 
-NOT ACCEPTED YET. This execution wrote repository source and CI configuration but did not run Cargo locally or observe a completed GitHub Actions run. No build or test pass is claimed.
+PARTIALLY VERIFIED. GitHub Actions run 50102975956 completed successfully for commit eb5078b346c33c794f8f6e5b84f20f39fdc15078. Formatting, Clippy, and the workspace test command all passed in that run. The Cargo.lock file still needs to be committed and a clean locked build must be verified before Phase 01 is accepted.
 
 ## Required closure evidence
 
