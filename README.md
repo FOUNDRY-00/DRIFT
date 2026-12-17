@@ -8,7 +8,7 @@ This repository is the canonical source for DRIFT platform code. Development pro
 
 - Phase 00 — Initial governance and architecture documents exist; governance review remains open.
 - Phase 01 — Foundation implementation is present. Acceptance remains open because a verified Cargo.lock and clean locked build are outstanding.
-- Phase 02 — Core platform runtime implementation is on branch phase-02/core-platform-architecture. CI and live PostgreSQL verification are pending; it is not yet accepted.
+- Phase 02 — Core platform runtime implementation is on branch phase-02/core-platform-architecture. Formatting, Clippy, workspace tests, and live PostgreSQL integration all pass in CI; the pull request is open and unmerged.
 
 ## Workspace layout
 
