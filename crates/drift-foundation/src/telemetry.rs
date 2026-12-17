@@ -1,6 +1,8 @@
 //! Structured logging and tracing initialization.
+
 use thiserror::Error;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
+
 use crate::config::DriftConfig;
 
 /// Errors installing the process-wide tracing subscriber.
@@ -13,9 +15,12 @@ pub enum TelemetryError {
     #[error("a global tracing subscriber is already installed")]
     AlreadyInitialized,
 }
+
 /// Install the process-wide JSON tracing subscriber; call once during startup.
 pub fn init_telemetry(config: &DriftConfig) -> Result<(), TelemetryError> {
-    let filter = EnvFilter::try_new(&config.log_filter).map_err(|e| TelemetryError::InvalidFilter(e.to_string()))?;
+    let filter = EnvFilter::try_new(&config.log_filter)
+        .map_err(|error| TelemetryError::InvalidFilter(error.to_string()))?;
+
     tracing_subscriber::registry()
         .with(filter)
         .with(tracing_subscriber::fmt::layer().json())
