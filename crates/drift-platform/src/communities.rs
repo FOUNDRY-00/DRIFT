@@ -170,26 +170,40 @@ impl CommunityService {
         if account.is_none() {
             return Err(CommunityError::NotFound);
         }
-        let created = tx.fetch_optional_json(SqlStatement::new(
-            "INSERT INTO drift_communities (id, slug, name, description, visibility, owner_id) \
+        let created = tx
+            .fetch_optional_json(SqlStatement::new(
+                "INSERT INTO drift_communities (id, slug, name, description, visibility, owner_id) \
              VALUES ($1, $2, $3, $4, $5, $6) \
              RETURNING jsonb_build_object('id', id)",
-            vec![
-                SqlValue::Uuid(Uuid::new_v4()),
-                SqlValue::Text(slug.clone()),
-                SqlValue::Text(name),
-                SqlValue::Text(description),
-                SqlValue::Text(visibility.as_str().to_owned()),
-                SqlValue::Uuid(owner_id),
-            ],
-        )?).await.map_err(map_conflict)?;
-        let community_id = created.as_ref().and_then(|v| uuid_field(v, "id"))
-            .ok_or_else(|| CommunityError::InvalidStoredData("created community has no id".to_owned()))?;
+                vec![
+                    SqlValue::Uuid(Uuid::new_v4()),
+                    SqlValue::Text(slug.clone()),
+                    SqlValue::Text(name),
+                    SqlValue::Text(description),
+                    SqlValue::Text(visibility.as_str().to_owned()),
+                    SqlValue::Uuid(owner_id),
+                ],
+            )?)
+            .await
+            .map_err(map_conflict)?;
+        let community_id = created
+            .as_ref()
+            .and_then(|v| uuid_field(v, "id"))
+            .ok_or_else(|| {
+                CommunityError::InvalidStoredData("created community has no id".to_owned())
+            })?;
         tx.execute(SqlStatement::new(
             "INSERT INTO drift_community_members (community_id, account_id, role) VALUES ($1, $2, 'owner')",
             vec![SqlValue::Uuid(community_id), SqlValue::Uuid(owner_id)],
         )?).await?;
-        record_audit(&mut *tx, community_id, owner_id, "community.created", json!({"slug": slug})).await?;
+        record_audit(
+            &mut *tx,
+            community_id,
+            owner_id,
+            "community.created",
+            json!({"slug": slug}),
+        )
+        .await?;
         let community = fetch_community(&mut *tx, &slug, true).await?;
         tx.commit().await?;
         Ok(community)
@@ -220,11 +234,15 @@ impl CommunityService {
         offset: i64,
     ) -> Result<Vec<Community>, CommunityError> {
         if !(1..=50).contains(&limit) || !(0..=100_000).contains(&offset) {
-            return Err(CommunityError::InvalidInput("discovery limit must be 1-50 and offset must be 0-100000"));
+            return Err(CommunityError::InvalidInput(
+                "discovery limit must be 1-50 and offset must be 0-100000",
+            ));
         }
         let query = query.unwrap_or_default().trim();
         if query.chars().count() > 80 || query.chars().any(char::is_control) {
-            return Err(CommunityError::InvalidInput("discovery query must be at most 80 visible characters"));
+            return Err(CommunityError::InvalidInput(
+                "discovery query must be at most 80 visible characters",
+            ));
         }
         let mut tx = self.database.begin().await?;
         let values = tx.fetch_all_json(SqlStatement::new(
@@ -289,7 +307,14 @@ impl CommunityService {
                 SqlValue::Text(visibility.as_str().to_owned()),
             ],
         )?).await?;
-        record_audit(&mut *tx, community.id, actor_id, "community.settings.updated", json!({"visibility": visibility.as_str()})).await?;
+        record_audit(
+            &mut *tx,
+            community.id,
+            actor_id,
+            "community.settings.updated",
+            json!({"visibility": visibility.as_str()}),
+        )
+        .await?;
         let updated = fetch_community(&mut *tx, &slug, true).await?;
         tx.commit().await?;
         Ok(updated)
@@ -300,7 +325,9 @@ impl CommunityService {
         let slug = validate_slug(slug)?;
         let mut tx = self.database.begin().await?;
         let community = lock_community(&mut *tx, &slug).await?;
-        if community.status != CommunityStatus::Active || community.visibility != CommunityVisibility::Public {
+        if community.status != CommunityStatus::Active
+            || community.visibility != CommunityVisibility::Public
+        {
             return Err(CommunityError::NotFound);
         }
         if is_member(&mut *tx, community.id, account_id).await? {
@@ -311,7 +338,14 @@ impl CommunityService {
              SELECT $1, a.id, 'member' FROM drift_accounts a WHERE a.id = $2 AND a.status = 'active'",
             vec![SqlValue::Uuid(community.id), SqlValue::Uuid(account_id)],
         )?).await.map_err(map_conflict)?;
-        record_audit(&mut *tx, community.id, account_id, "community.member.joined", json!({"source": "public_join"})).await?;
+        record_audit(
+            &mut *tx,
+            community.id,
+            account_id,
+            "community.member.joined",
+            json!({"source": "public_join"}),
+        )
+        .await?;
         let updated = fetch_community(&mut *tx, &slug, true).await?;
         tx.commit().await?;
         Ok(updated)
@@ -326,24 +360,39 @@ impl CommunityService {
         if role == "owner" {
             return Err(CommunityError::Conflict);
         }
-        let affected = tx.execute(SqlStatement::new(
-            "DELETE FROM drift_community_members WHERE community_id = $1 AND account_id = $2",
-            vec![SqlValue::Uuid(community.id), SqlValue::Uuid(account_id)],
-        )?).await?;
+        let affected = tx
+            .execute(SqlStatement::new(
+                "DELETE FROM drift_community_members WHERE community_id = $1 AND account_id = $2",
+                vec![SqlValue::Uuid(community.id), SqlValue::Uuid(account_id)],
+            )?)
+            .await?;
         if affected == 0 {
             return Err(CommunityError::NotFound);
         }
-        record_audit(&mut *tx, community.id, account_id, "community.member.left", json!({})).await?;
+        record_audit(
+            &mut *tx,
+            community.id,
+            account_id,
+            "community.member.left",
+            json!({}),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 
     /// Return the active member list to a member, or to anyone for a public community.
-    pub async fn members(&self, account_id: Uuid, slug: &str) -> Result<Vec<CommunityMember>, CommunityError> {
+    pub async fn members(
+        &self,
+        account_id: Uuid,
+        slug: &str,
+    ) -> Result<Vec<CommunityMember>, CommunityError> {
         let slug = validate_slug(slug)?;
         let mut tx = self.database.begin().await?;
         let community = fetch_community(&mut *tx, &slug, false).await?;
-        if community.visibility == CommunityVisibility::Private && !is_member(&mut *tx, community.id, account_id).await? {
+        if community.visibility == CommunityVisibility::Private
+            && !is_member(&mut *tx, community.id, account_id).await?
+        {
             return Err(CommunityError::NotFound);
         }
         let values = tx.fetch_all_json(SqlStatement::new(
@@ -360,7 +409,12 @@ impl CommunityService {
     }
 
     /// Invite an existing user by username. Only owners and administrators may invite.
-    pub async fn invite(&self, actor_id: Uuid, slug: &str, username: &str) -> Result<CommunityInvitation, CommunityError> {
+    pub async fn invite(
+        &self,
+        actor_id: Uuid,
+        slug: &str,
+        username: &str,
+    ) -> Result<CommunityInvitation, CommunityError> {
         let slug = validate_slug(slug)?;
         let username = validate_username_lookup(username)?;
         let mut tx = self.database.begin().await?;
@@ -369,13 +423,18 @@ impl CommunityService {
             return Err(CommunityError::Conflict);
         }
         require_manager(&mut *tx, community.id, actor_id).await?;
-        let target = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object('id', a.id) FROM drift_user_profiles p \
+        let target = tx
+            .fetch_optional_json(SqlStatement::new(
+                "SELECT jsonb_build_object('id', a.id) FROM drift_user_profiles p \
              JOIN drift_accounts a ON a.id = p.account_id \
              WHERE p.username = $1 AND a.status = 'active' FOR UPDATE OF a",
-            vec![SqlValue::Text(username)],
-        )?).await?.ok_or(CommunityError::NotFound)?;
-        let target_id = uuid_field(&target, "id").ok_or_else(|| CommunityError::InvalidStoredData("invite target id is invalid".to_owned()))?;
+                vec![SqlValue::Text(username)],
+            )?)
+            .await?
+            .ok_or(CommunityError::NotFound)?;
+        let target_id = uuid_field(&target, "id").ok_or_else(|| {
+            CommunityError::InvalidStoredData("invite target id is invalid".to_owned())
+        })?;
         if target_id == actor_id || is_member(&mut *tx, community.id, target_id).await? {
             return Err(CommunityError::Conflict);
         }
@@ -397,14 +456,24 @@ impl CommunityService {
                 SqlValue::Uuid(target_id), SqlValue::I64(INVITATION_TTL_DAYS),
             ],
         )?).await.map_err(map_conflict)?;
-        record_audit(&mut *tx, community.id, actor_id, "community.invitation.created", json!({"invitee_id": target_id})).await?;
+        record_audit(
+            &mut *tx,
+            community.id,
+            actor_id,
+            "community.invitation.created",
+            json!({"invitee_id": target_id}),
+        )
+        .await?;
         let invitation = fetch_invitation(&mut *tx, id).await?;
         tx.commit().await?;
         Ok(invitation)
     }
 
     /// List unexpired pending invitations addressed to the caller.
-    pub async fn invitations(&self, account_id: Uuid) -> Result<Vec<CommunityInvitation>, CommunityError> {
+    pub async fn invitations(
+        &self,
+        account_id: Uuid,
+    ) -> Result<Vec<CommunityInvitation>, CommunityError> {
         let mut tx = self.database.begin().await?;
         let values = tx.fetch_all_json(SqlStatement::new(
             "SELECT jsonb_build_object('id', i.id, 'community_id', c.id, 'community_slug', c.slug, \
@@ -423,13 +492,20 @@ impl CommunityService {
     }
 
     /// Accept or decline an invitation belonging to the caller.
-    pub async fn respond_invitation(&self, account_id: Uuid, invitation_id: Uuid, accept: bool) -> Result<(), CommunityError> {
+    pub async fn respond_invitation(
+        &self,
+        account_id: Uuid,
+        invitation_id: Uuid,
+        accept: bool,
+    ) -> Result<(), CommunityError> {
         let mut tx = self.database.begin().await?;
         let reference = tx.fetch_optional_json(SqlStatement::new(
             "SELECT jsonb_build_object('community_id', community_id) FROM drift_community_invitations WHERE id = $1 AND invitee_id = $2",
             vec![SqlValue::Uuid(invitation_id), SqlValue::Uuid(account_id)],
         )?).await?.ok_or(CommunityError::NotFound)?;
-        let community_id = uuid_field(&reference, "community_id").ok_or_else(|| CommunityError::InvalidStoredData("invitation community id is invalid".to_owned()))?;
+        let community_id = uuid_field(&reference, "community_id").ok_or_else(|| {
+            CommunityError::InvalidStoredData("invitation community id is invalid".to_owned())
+        })?;
         let community_lock = tx.fetch_optional_json(SqlStatement::new(
             "SELECT jsonb_build_object('status', status) FROM drift_communities WHERE id = $1 FOR UPDATE",
             vec![SqlValue::Uuid(community_id)],
@@ -447,7 +523,14 @@ impl CommunityService {
                 "UPDATE drift_community_invitations SET status = 'expired', responded_at = CURRENT_TIMESTAMP WHERE id = $1",
                 vec![SqlValue::Uuid(invitation_id)],
             )?).await?;
-            record_audit(&mut *tx, community_id, account_id, "community.invitation.expired", json!({"invitation_id": invitation_id})).await?;
+            record_audit(
+                &mut *tx,
+                community_id,
+                account_id,
+                "community.invitation.expired",
+                json!({"invitation_id": invitation_id}),
+            )
+            .await?;
             tx.commit().await?;
             return Err(CommunityError::Conflict);
         }
@@ -455,8 +538,9 @@ impl CommunityService {
             return Err(CommunityError::Conflict);
         }
         if accept {
-            let inviter_id = uuid_field(&invitation, "inviter_id")
-                .ok_or_else(|| CommunityError::InvalidStoredData("inviter id is invalid".to_owned()))?;
+            let inviter_id = uuid_field(&invitation, "inviter_id").ok_or_else(|| {
+                CommunityError::InvalidStoredData("inviter id is invalid".to_owned())
+            })?;
             let blocked = tx.fetch_optional_json(SqlStatement::new(
                 "SELECT jsonb_build_object('blocked', TRUE) FROM drift_user_blocks \
                  WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1) LIMIT 1",
@@ -467,7 +551,14 @@ impl CommunityService {
                     "UPDATE drift_community_invitations SET status = 'revoked', responded_at = CURRENT_TIMESTAMP WHERE id = $1",
                     vec![SqlValue::Uuid(invitation_id)],
                 )?).await?;
-                record_audit(&mut *tx, community_id, account_id, "community.invitation.revoked", json!({"invitation_id": invitation_id})).await?;
+                record_audit(
+                    &mut *tx,
+                    community_id,
+                    account_id,
+                    "community.invitation.revoked",
+                    json!({"invitation_id": invitation_id}),
+                )
+                .await?;
                 tx.commit().await?;
                 return Err(CommunityError::Conflict);
             }
@@ -481,13 +572,29 @@ impl CommunityService {
             "UPDATE drift_community_invitations SET status = $2, responded_at = CURRENT_TIMESTAMP WHERE id = $1",
             vec![SqlValue::Uuid(invitation_id), SqlValue::Text(status.to_owned())],
         )?).await?;
-        record_audit(&mut *tx, community_id, account_id, if accept { "community.invitation.accepted" } else { "community.invitation.declined" }, json!({"invitation_id": invitation_id})).await?;
+        record_audit(
+            &mut *tx,
+            community_id,
+            account_id,
+            if accept {
+                "community.invitation.accepted"
+            } else {
+                "community.invitation.declined"
+            },
+            json!({"invitation_id": invitation_id}),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 
     /// Transfer ownership to an existing active member. The prior owner becomes an admin.
-    pub async fn transfer_ownership(&self, actor_id: Uuid, slug: &str, new_owner_username: &str) -> Result<Community, CommunityError> {
+    pub async fn transfer_ownership(
+        &self,
+        actor_id: Uuid,
+        slug: &str,
+        new_owner_username: &str,
+    ) -> Result<Community, CommunityError> {
         let slug = validate_slug(slug)?;
         let new_owner_username = validate_username_lookup(new_owner_username)?;
         let mut tx = self.database.begin().await?;
@@ -502,7 +609,9 @@ impl CommunityService {
              WHERE m.community_id = $1 AND p.username = $2 AND m.role <> 'owner' FOR UPDATE OF m",
             vec![SqlValue::Uuid(community.id), SqlValue::Text(new_owner_username)],
         )?).await?.ok_or(CommunityError::NotFound)?;
-        let new_owner_id = uuid_field(&target, "account_id").ok_or_else(|| CommunityError::InvalidStoredData("new owner id is invalid".to_owned()))?;
+        let new_owner_id = uuid_field(&target, "account_id").ok_or_else(|| {
+            CommunityError::InvalidStoredData("new owner id is invalid".to_owned())
+        })?;
         tx.execute(SqlStatement::new(
             "UPDATE drift_community_members SET role = 'admin' WHERE community_id = $1 AND account_id = $2",
             vec![SqlValue::Uuid(community.id), SqlValue::Uuid(actor_id)],
@@ -515,14 +624,26 @@ impl CommunityService {
             "UPDATE drift_communities SET owner_id = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
             vec![SqlValue::Uuid(community.id), SqlValue::Uuid(new_owner_id)],
         )?).await?;
-        record_audit(&mut *tx, community.id, actor_id, "community.ownership.transferred", json!({"new_owner_id": new_owner_id})).await?;
+        record_audit(
+            &mut *tx,
+            community.id,
+            actor_id,
+            "community.ownership.transferred",
+            json!({"new_owner_id": new_owner_id}),
+        )
+        .await?;
         let updated = fetch_community(&mut *tx, &slug, true).await?;
         tx.commit().await?;
         Ok(updated)
     }
 
     /// Remove a member. Administrators may remove members; only the owner may remove admins.
-    pub async fn remove_member(&self, actor_id: Uuid, slug: &str, username: &str) -> Result<(), CommunityError> {
+    pub async fn remove_member(
+        &self,
+        actor_id: Uuid,
+        slug: &str,
+        username: &str,
+    ) -> Result<(), CommunityError> {
         let slug = validate_slug(slug)?;
         let username = validate_username_lookup(username)?;
         let mut tx = self.database.begin().await?;
@@ -533,9 +654,15 @@ impl CommunityService {
              JOIN drift_user_profiles p ON p.account_id = m.account_id WHERE m.community_id = $1 AND p.username = $2 FOR UPDATE OF m",
             vec![SqlValue::Uuid(community.id), SqlValue::Text(username)],
         )?).await?.ok_or(CommunityError::NotFound)?;
-        let target_id = uuid_field(&target, "account_id").ok_or_else(|| CommunityError::InvalidStoredData("member id is invalid".to_owned()))?;
-        let target_role = target.get("role").and_then(Value::as_str).unwrap_or("member");
-        if target_id == actor_id || target_role == "owner" || actor_role == "member"
+        let target_id = uuid_field(&target, "account_id")
+            .ok_or_else(|| CommunityError::InvalidStoredData("member id is invalid".to_owned()))?;
+        let target_role = target
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or("member");
+        if target_id == actor_id
+            || target_role == "owner"
+            || actor_role == "member"
             || (actor_role == "admin" && target_role != "member")
         {
             return Err(CommunityError::Forbidden);
@@ -543,21 +670,38 @@ impl CommunityService {
         tx.execute(SqlStatement::new(
             "DELETE FROM drift_community_members WHERE community_id = $1 AND account_id = $2",
             vec![SqlValue::Uuid(community.id), SqlValue::Uuid(target_id)],
-        )?).await?;
-        revoke_pending_invitations(&mut *tx, community.id, actor_id, Some(target_id), "member_removed").await?;
-        record_audit(&mut *tx, community.id, actor_id, "community.member.removed", json!({"member_id": target_id})).await?;
+        )?)
+        .await?;
+        revoke_pending_invitations(
+            &mut *tx,
+            community.id,
+            actor_id,
+            Some(target_id),
+            "member_removed",
+        )
+        .await?;
+        record_audit(
+            &mut *tx,
+            community.id,
+            actor_id,
+            "community.member.removed",
+            json!({"member_id": target_id}),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 
     /// Archive an active community. Only its current owner may do so.
     pub async fn archive(&self, actor_id: Uuid, slug: &str) -> Result<Community, CommunityError> {
-        self.change_lifecycle(actor_id, slug, "active", "archived", "community.archived").await
+        self.change_lifecycle(actor_id, slug, "active", "archived", "community.archived")
+            .await
     }
 
     /// Restore an archived community. Only its current owner may do so.
     pub async fn restore(&self, actor_id: Uuid, slug: &str) -> Result<Community, CommunityError> {
-        self.change_lifecycle(actor_id, slug, "archived", "active", "community.restored").await
+        self.change_lifecycle(actor_id, slug, "archived", "active", "community.restored")
+            .await
     }
 
     /// Soft-delete an archived community. Its audit history is retained.
@@ -575,13 +719,28 @@ impl CommunityService {
             "UPDATE drift_communities SET status = 'deleted', deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
             vec![SqlValue::Uuid(community.id)],
         )?).await?;
-        revoke_pending_invitations(&mut *tx, community.id, actor_id, None, "community_deleted").await?;
-        record_audit(&mut *tx, community.id, actor_id, "community.deleted", json!({})).await?;
+        revoke_pending_invitations(&mut *tx, community.id, actor_id, None, "community_deleted")
+            .await?;
+        record_audit(
+            &mut *tx,
+            community.id,
+            actor_id,
+            "community.deleted",
+            json!({}),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 
-    async fn change_lifecycle(&self, actor_id: Uuid, slug: &str, from: &str, to: &str, action: &str) -> Result<Community, CommunityError> {
+    async fn change_lifecycle(
+        &self,
+        actor_id: Uuid,
+        slug: &str,
+        from: &str,
+        to: &str,
+        action: &str,
+    ) -> Result<Community, CommunityError> {
         let slug = validate_slug(slug)?;
         let mut tx = self.database.begin().await?;
         let community = lock_community(&mut *tx, &slug).await?;
@@ -596,7 +755,14 @@ impl CommunityService {
             vec![SqlValue::Uuid(community.id), SqlValue::Text(to.to_owned())],
         )?).await?;
         if to == "archived" {
-            revoke_pending_invitations(&mut *tx, community.id, actor_id, None, "community_archived").await?;
+            revoke_pending_invitations(
+                &mut *tx,
+                community.id,
+                actor_id,
+                None,
+                "community_archived",
+            )
+            .await?;
         }
         record_audit(&mut *tx, community.id, actor_id, action, json!({})).await?;
         let updated = fetch_community(&mut *tx, &slug, true).await?;
@@ -615,7 +781,11 @@ impl CommunityStatus {
     }
 }
 
-async fn fetch_community(tx: &mut dyn DatabaseTransaction, slug: &str, lock: bool) -> Result<Community, CommunityError> {
+async fn fetch_community(
+    tx: &mut dyn DatabaseTransaction,
+    slug: &str,
+    lock: bool,
+) -> Result<Community, CommunityError> {
     let suffix = if lock { " FOR UPDATE" } else { "" };
     let sql = format!(
         "SELECT jsonb_build_object('id', c.id, 'slug', c.slug, 'name', c.name, 'description', c.description, \
@@ -625,16 +795,28 @@ async fn fetch_community(tx: &mut dyn DatabaseTransaction, slug: &str, lock: boo
          FROM drift_communities c WHERE c.slug = $1 AND c.status <> 'deleted'{}",
         suffix
     );
-    let value = tx.fetch_optional_json(SqlStatement::new(sql, vec![SqlValue::Text(slug.to_owned())])?).await?
+    let value = tx
+        .fetch_optional_json(SqlStatement::new(
+            sql,
+            vec![SqlValue::Text(slug.to_owned())],
+        )?)
+        .await?
         .ok_or(CommunityError::NotFound)?;
     parse(value)
 }
 
-async fn lock_community(tx: &mut dyn DatabaseTransaction, slug: &str) -> Result<Community, CommunityError> {
+async fn lock_community(
+    tx: &mut dyn DatabaseTransaction,
+    slug: &str,
+) -> Result<Community, CommunityError> {
     fetch_community(tx, slug, true).await
 }
 
-async fn is_member(tx: &mut dyn DatabaseTransaction, community_id: Uuid, account_id: Uuid) -> Result<bool, CommunityError> {
+async fn is_member(
+    tx: &mut dyn DatabaseTransaction,
+    community_id: Uuid,
+    account_id: Uuid,
+) -> Result<bool, CommunityError> {
     let value = tx.fetch_optional_json(SqlStatement::new(
         "SELECT jsonb_build_object('member', TRUE) FROM drift_community_members WHERE community_id = $1 AND account_id = $2",
         vec![SqlValue::Uuid(community_id), SqlValue::Uuid(account_id)],
@@ -642,21 +824,39 @@ async fn is_member(tx: &mut dyn DatabaseTransaction, community_id: Uuid, account
     Ok(value.is_some())
 }
 
-async fn member_role(tx: &mut dyn DatabaseTransaction, community_id: Uuid, account_id: Uuid) -> Result<String, CommunityError> {
+async fn member_role(
+    tx: &mut dyn DatabaseTransaction,
+    community_id: Uuid,
+    account_id: Uuid,
+) -> Result<String, CommunityError> {
     let value = tx.fetch_optional_json(SqlStatement::new(
         "SELECT jsonb_build_object('role', role) FROM drift_community_members WHERE community_id = $1 AND account_id = $2",
         vec![SqlValue::Uuid(community_id), SqlValue::Uuid(account_id)],
     )?).await?.ok_or(CommunityError::NotFound)?;
-    value.get("role").and_then(Value::as_str).map(str::to_owned)
+    value
+        .get("role")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
         .ok_or_else(|| CommunityError::InvalidStoredData("member role is missing".to_owned()))
 }
 
-async fn require_manager(tx: &mut dyn DatabaseTransaction, community_id: Uuid, account_id: Uuid) -> Result<(), CommunityError> {
+async fn require_manager(
+    tx: &mut dyn DatabaseTransaction,
+    community_id: Uuid,
+    account_id: Uuid,
+) -> Result<(), CommunityError> {
     let role = member_role(tx, community_id, account_id).await?;
-    if role == "owner" || role == "admin" { Ok(()) } else { Err(CommunityError::Forbidden) }
+    if role == "owner" || role == "admin" {
+        Ok(())
+    } else {
+        Err(CommunityError::Forbidden)
+    }
 }
 
-async fn fetch_invitation(tx: &mut dyn DatabaseTransaction, invitation_id: Uuid) -> Result<CommunityInvitation, CommunityError> {
+async fn fetch_invitation(
+    tx: &mut dyn DatabaseTransaction,
+    invitation_id: Uuid,
+) -> Result<CommunityInvitation, CommunityError> {
     let value = tx.fetch_optional_json(SqlStatement::new(
         "SELECT jsonb_build_object('id', i.id, 'community_id', c.id, 'community_slug', c.slug, \
             'community_name', c.name, 'inviter_username', inviter.username, 'invitee_username', invitee.username, \
@@ -691,9 +891,17 @@ async fn expire_pending_invitations(
         )?).await?
     };
     for row in rows {
-        let invitation_id = uuid_field(&row, "id")
-            .ok_or_else(|| CommunityError::InvalidStoredData("expired invitation id is invalid".to_owned()))?;
-        record_audit(tx, community_id, actor_id, "community.invitation.expired", json!({"invitation_id": invitation_id})).await?;
+        let invitation_id = uuid_field(&row, "id").ok_or_else(|| {
+            CommunityError::InvalidStoredData("expired invitation id is invalid".to_owned())
+        })?;
+        record_audit(
+            tx,
+            community_id,
+            actor_id,
+            "community.invitation.expired",
+            json!({"invitation_id": invitation_id}),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -721,14 +929,28 @@ async fn revoke_pending_invitations(
         )?).await?
     };
     for row in rows {
-        let invitation_id = uuid_field(&row, "id")
-            .ok_or_else(|| CommunityError::InvalidStoredData("revoked invitation id is invalid".to_owned()))?;
-        record_audit(tx, community_id, actor_id, "community.invitation.revoked", json!({"invitation_id": invitation_id, "reason": reason})).await?;
+        let invitation_id = uuid_field(&row, "id").ok_or_else(|| {
+            CommunityError::InvalidStoredData("revoked invitation id is invalid".to_owned())
+        })?;
+        record_audit(
+            tx,
+            community_id,
+            actor_id,
+            "community.invitation.revoked",
+            json!({"invitation_id": invitation_id, "reason": reason}),
+        )
+        .await?;
     }
     Ok(())
 }
 
-async fn record_audit(tx: &mut dyn DatabaseTransaction, community_id: Uuid, actor_id: Uuid, action: &str, metadata: Value) -> Result<(), CommunityError> {
+async fn record_audit(
+    tx: &mut dyn DatabaseTransaction,
+    community_id: Uuid,
+    actor_id: Uuid,
+    action: &str,
+    metadata: Value,
+) -> Result<(), CommunityError> {
     tx.execute(SqlStatement::new(
         "INSERT INTO drift_community_audit_events (id, community_id, actor_id, action, metadata) VALUES ($1, $2, $3, $4, $5)",
         vec![
@@ -743,7 +965,9 @@ fn validate_name(input: &str) -> Result<String, CommunityError> {
     let value = input.trim();
     let length = value.chars().count();
     if !(2..=COMMUNITY_NAME_MAX).contains(&length) || value.chars().any(char::is_control) {
-        return Err(CommunityError::InvalidInput("community name must contain 2-80 visible characters"));
+        return Err(CommunityError::InvalidInput(
+            "community name must contain 2-80 visible characters",
+        ));
     }
     Ok(value.to_owned())
 }
@@ -754,10 +978,14 @@ fn validate_slug(input: &str) -> Result<String, CommunityError> {
     if !(3..=48).contains(&bytes.len())
         || !bytes[0].is_ascii_lowercase() && !bytes[0].is_ascii_digit()
         || !bytes.last().is_some_and(u8::is_ascii_alphanumeric)
-        || !bytes.iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-')
+        || !bytes
+            .iter()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-')
         || value.contains("--")
     {
-        return Err(CommunityError::InvalidInput("community slug must be 3-48 lowercase letters, digits, or single hyphens"));
+        return Err(CommunityError::InvalidInput(
+            "community slug must be 3-48 lowercase letters, digits, or single hyphens",
+        ));
     }
     if ["admin", "api", "discover", "drift", "help", "system"].contains(&value.as_str()) {
         return Err(CommunityError::InvalidInput("community slug is reserved"));
@@ -768,9 +996,13 @@ fn validate_slug(input: &str) -> Result<String, CommunityError> {
 fn validate_description(input: &str) -> Result<String, CommunityError> {
     let value = input.trim();
     if value.chars().count() > COMMUNITY_DESCRIPTION_MAX
-        || value.chars().any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
+        || value
+            .chars()
+            .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
     {
-        return Err(CommunityError::InvalidInput("community description must be at most 2000 characters"));
+        return Err(CommunityError::InvalidInput(
+            "community description must be at most 2000 characters",
+        ));
     }
     Ok(value.to_owned())
 }
@@ -780,9 +1012,13 @@ fn validate_username_lookup(input: &str) -> Result<String, CommunityError> {
     let bytes = value.as_bytes();
     if !(3..=32).contains(&bytes.len())
         || !bytes[0].is_ascii_lowercase() && !bytes[0].is_ascii_digit()
-        || !bytes.iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
+        || !bytes
+            .iter()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
     {
-        return Err(CommunityError::InvalidInput("username must be a valid DRIFT username"));
+        return Err(CommunityError::InvalidInput(
+            "username must be a valid DRIFT username",
+        ));
     }
     Ok(value)
 }
@@ -790,7 +1026,9 @@ fn validate_username_lookup(input: &str) -> Result<String, CommunityError> {
 fn map_conflict<T>(result: Result<T, DatabaseError>) -> Result<T, CommunityError> {
     result.map_err(|error| match &error {
         DatabaseError::Driver(driver)
-            if driver.as_database_error().is_some_and(|database| database.code().as_deref() == Some("23505")) =>
+            if driver
+                .as_database_error()
+                .is_some_and(|database| database.code().as_deref() == Some("23505")) =>
         {
             CommunityError::Conflict
         }
@@ -799,11 +1037,15 @@ fn map_conflict<T>(result: Result<T, DatabaseError>) -> Result<T, CommunityError
 }
 
 fn uuid_field(value: &Value, field: &str) -> Option<Uuid> {
-    value.get(field).and_then(Value::as_str).and_then(|text| Uuid::parse_str(text).ok())
+    value
+        .get(field)
+        .and_then(Value::as_str)
+        .and_then(|text| Uuid::parse_str(text).ok())
 }
 
 fn parse<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, CommunityError> {
-    serde_json::from_value(value).map_err(|error| CommunityError::InvalidStoredData(error.to_string()))
+    serde_json::from_value(value)
+        .map_err(|error| CommunityError::InvalidStoredData(error.to_string()))
 }
 
 fn parse_list<T: for<'de> Deserialize<'de>>(values: Vec<Value>) -> Result<Vec<T>, CommunityError> {
@@ -816,8 +1058,14 @@ mod tests {
 
     #[test]
     fn community_names_slugs_and_descriptions_are_validated() {
-        assert_eq!(validate_name(" DRIFT Community ").ok().as_deref(), Some("DRIFT Community"));
-        assert_eq!(validate_slug(" Drift-Core ").ok().as_deref(), Some("drift-core"));
+        assert_eq!(
+            validate_name(" DRIFT Community ").ok().as_deref(),
+            Some("DRIFT Community")
+        );
+        assert_eq!(
+            validate_slug(" Drift-Core ").ok().as_deref(),
+            Some("drift-core")
+        );
         assert!(validate_name("x").is_err());
         assert!(validate_name("bad\nname").is_err());
         assert!(validate_slug("ab").is_err());
@@ -829,34 +1077,79 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "requires PostgreSQL; CI runs this against its PostgreSQL service"]
-    async fn community_membership_invitation_ownership_and_lifecycle_are_persisted() -> Result<(), Box<dyn std::error::Error>> {
+    async fn community_membership_invitation_ownership_and_lifecycle_are_persisted()
+    -> Result<(), Box<dyn std::error::Error>> {
         let database_url = std::env::var("DRIFT_TEST_DATABASE_URL")?;
         let database = Arc::new(crate::persistence::PgDatabase::connect(&database_url).await?);
         let identity = crate::identity::IdentityService::new(database.clone());
         let service = CommunityService::new(database.clone());
-        let owner = identity.register(&format!("phase05-owner-{}@example.test", Uuid::new_v4()), "Owner", "owner-password-long-enough").await?;
-        let member = identity.register(&format!("phase05-member-{}@example.test", Uuid::new_v4()), "Member", "member-password-long-enough").await?;
-        let invitee = identity.register(&format!("phase05-invitee-{}@example.test", Uuid::new_v4()), "Invitee", "invitee-password-long-enough").await?;
+        let owner = identity
+            .register(
+                &format!("phase05-owner-{}@example.test", Uuid::new_v4()),
+                "Owner",
+                "owner-password-long-enough",
+            )
+            .await?;
+        let member = identity
+            .register(
+                &format!("phase05-member-{}@example.test", Uuid::new_v4()),
+                "Member",
+                "member-password-long-enough",
+            )
+            .await?;
+        let invitee = identity
+            .register(
+                &format!("phase05-invitee-{}@example.test", Uuid::new_v4()),
+                "Invitee",
+                "invitee-password-long-enough",
+            )
+            .await?;
         let owner_id = owner.account.id;
         let member_id = member.account.id;
         let invitee_id = invitee.account.id;
-        let owner_username = crate::profiles::ProfileService::new(database.clone()).my_profile(owner_id).await?.username;
-        let member_username = crate::profiles::ProfileService::new(database.clone()).update_profile(member_id, "phase05_member", "Member", "", None).await?.username;
-        let invitee_username = crate::profiles::ProfileService::new(database.clone()).update_profile(invitee_id, "phase05_invitee", "Invitee", "", None).await?.username;
+        let owner_username = crate::profiles::ProfileService::new(database.clone())
+            .my_profile(owner_id)
+            .await?
+            .username;
+        let member_username = crate::profiles::ProfileService::new(database.clone())
+            .update_profile(member_id, "phase05_member", "Member", "", None)
+            .await?
+            .username;
+        let invitee_username = crate::profiles::ProfileService::new(database.clone())
+            .update_profile(invitee_id, "phase05_invitee", "Invitee", "", None)
+            .await?
+            .username;
 
-        let community = service.create(owner_id, "DRIFT Builders", "drift-builders", "Build together", CommunityVisibility::Public).await?;
+        let community = service
+            .create(
+                owner_id,
+                "DRIFT Builders",
+                "drift-builders",
+                "Build together",
+                CommunityVisibility::Public,
+            )
+            .await?;
         assert_eq!(community.member_count, 1);
-        assert_eq!(service.get(member_id, "drift-builders").await?.id, community.id);
+        assert_eq!(
+            service.get(member_id, "drift-builders").await?.id,
+            community.id
+        );
         let profiles = crate::profiles::ProfileService::new(database.clone());
-        let blocked_invitation = service.invite(owner_id, "private-lab", &member_username).await?;
+        let blocked_invitation = service
+            .invite(owner_id, "private-lab", &member_username)
+            .await?;
         profiles.block_user(owner_id, &member_username).await?;
         assert!(matches!(
-            service.respond_invitation(member_id, blocked_invitation.id, true).await,
+            service
+                .respond_invitation(member_id, blocked_invitation.id, true)
+                .await,
             Err(CommunityError::Conflict)
         ));
         profiles.unblock_user(owner_id, &member_username).await?;
 
-        let expiring_invitation = service.invite(owner_id, "private-lab", &member_username).await?;
+        let expiring_invitation = service
+            .invite(owner_id, "private-lab", &member_username)
+            .await?;
         let mut expire = database.begin().await?;
         expire.execute(SqlStatement::new(
             "UPDATE drift_community_invitations SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 minute' WHERE id = $1",
@@ -864,46 +1157,111 @@ mod tests {
         )?).await?;
         expire.commit().await?;
         assert!(matches!(
-            service.respond_invitation(member_id, expiring_invitation.id, true).await,
+            service
+                .respond_invitation(member_id, expiring_invitation.id, true)
+                .await,
             Err(CommunityError::Conflict)
         ));
-        let replacement_invitation = service.invite(owner_id, "private-lab", &member_username).await?;
-        service.respond_invitation(member_id, replacement_invitation.id, false).await?;
+        let replacement_invitation = service
+            .invite(owner_id, "private-lab", &member_username)
+            .await?;
+        service
+            .respond_invitation(member_id, replacement_invitation.id, false)
+            .await?;
 
         service.join(member_id, "drift-builders").await?;
         assert_eq!(service.members(owner_id, "drift-builders").await?.len(), 2);
-        assert!(matches!(service.join(member_id, "drift-builders").await, Err(CommunityError::Conflict)));
+        assert!(matches!(
+            service.join(member_id, "drift-builders").await,
+            Err(CommunityError::Conflict)
+        ));
         service.leave(member_id, "drift-builders").await?;
-        assert!(matches!(service.leave(owner_id, "drift-builders").await, Err(CommunityError::Conflict)));
+        assert!(matches!(
+            service.leave(owner_id, "drift-builders").await,
+            Err(CommunityError::Conflict)
+        ));
 
-        let private = service.create(owner_id, "Private Lab", "private-lab", "", CommunityVisibility::Private).await?;
-        assert!(matches!(service.get(invitee_id, "private-lab").await, Err(CommunityError::NotFound)));
-        let invitation = service.invite(owner_id, "private-lab", &invitee_username).await?;
+        let private = service
+            .create(
+                owner_id,
+                "Private Lab",
+                "private-lab",
+                "",
+                CommunityVisibility::Private,
+            )
+            .await?;
+        assert!(matches!(
+            service.get(invitee_id, "private-lab").await,
+            Err(CommunityError::NotFound)
+        ));
+        let invitation = service
+            .invite(owner_id, "private-lab", &invitee_username)
+            .await?;
         assert_eq!(invitation.community_id, private.id);
         assert_eq!(invitation.invitee_username, invitee_username);
         assert_eq!(service.invitations(invitee_id).await?.len(), 1);
-        service.respond_invitation(invitee_id, invitation.id, true).await?;
+        service
+            .respond_invitation(invitee_id, invitation.id, true)
+            .await?;
         assert_eq!(service.members(invitee_id, "private-lab").await?.len(), 2);
-        assert!(matches!(service.respond_invitation(invitee_id, invitation.id, true).await, Err(CommunityError::Conflict)));
+        assert!(matches!(
+            service
+                .respond_invitation(invitee_id, invitation.id, true)
+                .await,
+            Err(CommunityError::Conflict)
+        ));
 
         service.join(member_id, "drift-builders").await?;
-        service.transfer_ownership(owner_id, "drift-builders", &member_username).await?;
-        assert!(matches!(service.transfer_ownership(owner_id, "drift-builders", &owner_username).await, Err(CommunityError::Forbidden)));
-        assert_eq!(service.get(member_id, "drift-builders").await?.owner_id, member_id);
+        service
+            .transfer_ownership(owner_id, "drift-builders", &member_username)
+            .await?;
+        assert!(matches!(
+            service
+                .transfer_ownership(owner_id, "drift-builders", &owner_username)
+                .await,
+            Err(CommunityError::Forbidden)
+        ));
+        assert_eq!(
+            service.get(member_id, "drift-builders").await?.owner_id,
+            member_id
+        );
         service.archive(member_id, "drift-builders").await?;
-        assert!(matches!(service.join(invitee_id, "drift-builders").await, Err(CommunityError::NotFound)));
+        assert!(matches!(
+            service.join(invitee_id, "drift-builders").await,
+            Err(CommunityError::NotFound)
+        ));
         service.restore(member_id, "drift-builders").await?;
         service.archive(member_id, "drift-builders").await?;
         service.delete(member_id, "drift-builders").await?;
-        assert!(matches!(service.get(member_id, "drift-builders").await, Err(CommunityError::NotFound)));
-        assert!(service.discover(None, 50, 0).await?.iter().all(|item| item.slug != "drift-builders"));
+        assert!(matches!(
+            service.get(member_id, "drift-builders").await,
+            Err(CommunityError::NotFound)
+        ));
+        assert!(
+            service
+                .discover(None, 50, 0)
+                .await?
+                .iter()
+                .all(|item| item.slug != "drift-builders")
+        );
 
         let mut cleanup = database.begin().await?;
-        cleanup.execute(SqlStatement::new(
-            "DELETE FROM drift_communities WHERE slug IN ('drift-builders', 'private-lab')",
-            Vec::new(),
-        )?).await?;
-        cleanup.execute(SqlStatement::new("DELETE FROM drift_accounts WHERE id IN ($1, $2, $3)", vec![SqlValue::Uuid(owner_id), SqlValue::Uuid(member_id), SqlValue::Uuid(invitee_id)])?).await?;
+        cleanup
+            .execute(SqlStatement::new(
+                "DELETE FROM drift_communities WHERE slug IN ('drift-builders', 'private-lab')",
+                Vec::new(),
+            )?)
+            .await?;
+        cleanup
+            .execute(SqlStatement::new(
+                "DELETE FROM drift_accounts WHERE id IN ($1, $2, $3)",
+                vec![
+                    SqlValue::Uuid(owner_id),
+                    SqlValue::Uuid(member_id),
+                    SqlValue::Uuid(invitee_id),
+                ],
+            )?)
+            .await?;
         cleanup.commit().await?;
         Ok(())
     }
