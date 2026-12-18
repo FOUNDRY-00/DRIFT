@@ -124,7 +124,7 @@ impl MessageService {
         }
         let id = Uuid::new_v4();
         let row = tx.fetch_optional_json(SqlStatement::new(
-            "INSERT INTO drift_messages (id, community_id, channel_id, author_id, client_nonce, reply_to_id, content) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (channel_id, author_id, client_nonce) DO NOTHING RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'channel_id', channel_id, 'author_id', author_id, 'reply_to_id', reply_to_id, 'content', content, 'deleted', FALSE, 'created_at', created_at::TEXT, 'edited_at', NULL::TEXT)",
+            "INSERT INTO drift_messages (id, community_id, channel_id, author_id, client_nonce, reply_to_id, content) VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::UUID, $7) ON CONFLICT (channel_id, author_id, client_nonce) DO NOTHING RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'channel_id', channel_id, 'author_id', author_id, 'reply_to_id', reply_to_id, 'content', content, 'deleted', FALSE, 'created_at', created_at::TEXT, 'edited_at', NULL::TEXT)",
             vec![
                 SqlValue::Uuid(id), SqlValue::Uuid(channel.community_id), SqlValue::Uuid(channel_id),
                 SqlValue::Uuid(account_id), SqlValue::Uuid(client_nonce),
