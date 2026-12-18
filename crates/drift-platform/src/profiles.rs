@@ -901,12 +901,14 @@ impl ProfileService {
             .and_then(Value::as_str)
             .unwrap_or("private");
         let visible = is_self || (visibility == "public") || (visibility == "friends" && is_friend);
-        if !visible
-            || (!is_self
-                && !value
-                    .get("show_online_status")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false))
+        if !visible {
+            return Err(ProfileError::NotFound);
+        }
+        if !is_self
+            && !value
+                .get("show_online_status")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
         {
             return Ok(Presence {
                 state: "offline".to_owned(),
@@ -914,11 +916,15 @@ impl ProfileService {
                 expires_at: None,
             });
         }
-        let presence = value.get("presence").cloned().unwrap_or_else(|| {
-            json!({
-                "state": "offline", "activity": null, "expires_at": null
-            })
-        });
+        let presence = value
+            .get("presence")
+            .filter(|presence| !presence.is_null())
+            .cloned()
+            .unwrap_or_else(|| {
+                json!({
+                    "state": "offline", "activity": null, "expires_at": null
+                })
+            });
         let mut presence: Presence = parse(presence)?;
         if !is_self
             && !value
