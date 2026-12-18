@@ -196,6 +196,10 @@ pub fn router(
             axum::routing::put(update_role).delete(delete_role),
         )
         .route(
+            "/api/v1/communities/{slug}/members/{username}/roles",
+            get(get_member_roles),
+        )
+        .route(
             "/api/v1/communities/{slug}/members/{username}/roles/{role_id}",
             axum::routing::put(assign_role).delete(unassign_role),
         )
@@ -1364,6 +1368,19 @@ async fn delete_role(
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+async fn get_member_roles(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, username)): Path<(String, String)>,
+) -> Result<Json<Vec<CommunityRole>>, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    Ok(Json(state.channels.member_roles(account.id, &slug, &username).await?))
+}
+
 async fn assign_role(
     State(state): State<ApiState>,
     headers: HeaderMap,
