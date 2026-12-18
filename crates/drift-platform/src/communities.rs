@@ -390,7 +390,7 @@ impl CommunityService {
         let id = Uuid::new_v4();
         tx.execute(SqlStatement::new(
             "INSERT INTO drift_community_invitations (id, community_id, inviter_id, invitee_id, status, expires_at) \
-             VALUES ($1, $2, $3, $4, 'pending', CURRENT_TIMESTAMP + ($5 * INTERVAL '1 day'))",
+             VALUES ($1, $2, $3, $4, 'pending', CURRENT_TIMESTAMP + make_interval(days => $5::int))",
             vec![
                 SqlValue::Uuid(id), SqlValue::Uuid(community.id), SqlValue::Uuid(actor_id),
                 SqlValue::Uuid(target_id), SqlValue::I64(INVITATION_TTL_DAYS),
