@@ -737,18 +737,16 @@ struct RoleAuthority { owner: bool, max_position: i32, permissions: i64 }
 
 struct CommunityRow {
     id: Uuid,
-    owner_id: Uuid,
     status: CommunityStatus,
 }
 
 async fn community_by_slug(tx: &mut dyn DatabaseTransaction, slug: &str, lock: bool) -> Result<CommunityRow, ChannelError> {
     let slug = validate_slug(slug)?;
     let suffix = if lock { " FOR UPDATE" } else { "" };
-    let sql = format!("SELECT jsonb_build_object('id', id, 'owner_id', owner_id, 'status', status) FROM drift_communities WHERE slug = $1 AND status <> 'deleted'{suffix}");
+    let sql = format!("SELECT jsonb_build_object('id', id, 'status', status) FROM drift_communities WHERE slug = $1 AND status <> 'deleted'{suffix}");
     let row = tx.fetch_optional_json(SqlStatement::new(sql, vec![SqlValue::Text(slug)])?).await?.ok_or(ChannelError::NotFound)?;
     Ok(CommunityRow {
         id: uuid_field(&row, "id")?,
-        owner_id: uuid_field(&row, "owner_id")?,
         status: match string_field(&row, "status")?.as_str() {
             "active" => CommunityStatus::Active,
             "archived" => CommunityStatus::Archived,
