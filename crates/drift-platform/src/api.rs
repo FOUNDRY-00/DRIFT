@@ -1378,7 +1378,12 @@ async fn get_member_roles(
         .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
         .await
         .map_err(|_| ChannelApiError::Unauthorized)?;
-    Ok(Json(state.channels.member_roles(account.id, &slug, &username).await?))
+    Ok(Json(
+        state
+            .channels
+            .member_roles(account.id, &slug, &username)
+            .await?,
+    ))
 }
 
 async fn assign_role(

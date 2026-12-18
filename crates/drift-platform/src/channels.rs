@@ -698,7 +698,12 @@ impl ChannelService {
     }
 
     /// List the custom roles assigned to a workspace member.
-    pub async fn member_roles(&self, account_id: Uuid, slug: &str, username: &str) -> Result<Vec<CommunityRole>, ChannelError> {
+    pub async fn member_roles(
+        &self,
+        account_id: Uuid,
+        slug: &str,
+        username: &str,
+    ) -> Result<Vec<CommunityRole>, ChannelError> {
         let mut tx = self.database.begin().await?;
         let community = community_by_slug(&mut *tx, slug, false).await?;
         require_member(&mut *tx, community.id, account_id).await?;
@@ -711,7 +716,10 @@ impl ChannelService {
             "SELECT jsonb_build_object('id', r.id, 'community_id', r.community_id, 'name', r.name, 'color', r.color, 'position', r.position, 'permissions', r.permissions, 'is_default', r.is_default, 'created_at', r.created_at::TEXT) FROM drift_member_roles mr JOIN drift_community_roles r ON r.id = mr.role_id AND r.community_id = mr.community_id WHERE mr.community_id = $1 AND mr.account_id = $2 ORDER BY r.position DESC, r.id",
             vec![SqlValue::Uuid(community.id), SqlValue::Uuid(target_id)],
         )?).await?;
-        let roles = rows.into_iter().map(parse_role).collect::<Result<Vec<_>, _>>()?;
+        let roles = rows
+            .into_iter()
+            .map(parse_role)
+            .collect::<Result<Vec<_>, _>>()?;
         tx.rollback().await?;
         Ok(roles)
     }
@@ -1022,7 +1030,12 @@ impl ChannelService {
             apply_permission_overrides(base, i64_field(&row, "allow")?, i64_field(&row, "deny")?);
         let kind = string_field(&row, "kind")?;
         tx.rollback().await?;
-        Ok(effective_channel_permission(&kind, effective, permission, base & MANAGE_CHANNELS != 0))
+        Ok(effective_channel_permission(
+            &kind,
+            effective,
+            permission,
+            base & MANAGE_CHANNELS != 0,
+        ))
     }
 
     async fn has_channel_permission(
@@ -1251,7 +1264,9 @@ async fn ensure_capacity(
     let row = tx
         .fetch_optional_json(SqlStatement::new(sql, vec![SqlValue::Uuid(community_id)])?)
         .await?
-        .ok_or_else(|| ChannelError::InvalidStoredData("resource count query returned no row".into()))?;
+        .ok_or_else(|| {
+            ChannelError::InvalidStoredData("resource count query returned no row".into())
+        })?;
     if i64_field(&row, "count")? >= limit {
         return Err(ChannelError::Conflict);
     }
@@ -1320,7 +1335,12 @@ fn validate_color(value: Option<&str>) -> Result<Option<String>, ChannelError> {
     Ok(Some(value.to_ascii_uppercase()))
 }
 
-fn effective_channel_permission(kind: &str, effective: i64, permission: Permission, manages_channels: bool) -> bool {
+fn effective_channel_permission(
+    kind: &str,
+    effective: i64,
+    permission: Permission,
+    manages_channels: bool,
+) -> bool {
     if permission == Permission::ViewChannel && manages_channels {
         return true;
     }
@@ -1502,12 +1522,42 @@ mod tests {
     #[test]
     fn channel_kind_limits_message_and_voice_capabilities() {
         let inherited = VIEW_CHANNEL | SEND_MESSAGES | CONNECT | SPEAK;
-        assert!(!effective_channel_permission("voice", inherited, Permission::SendMessages, false));
-        assert!(!effective_channel_permission("text", inherited, Permission::Connect, false));
-        assert!(effective_channel_permission("voice", inherited, Permission::Connect, false));
-        assert!(!effective_channel_permission("announcement", inherited, Permission::SendMessages, false));
-        assert!(effective_channel_permission("announcement", inherited | MANAGE_MESSAGES, Permission::SendMessages, false));
-        assert!(effective_channel_permission("text", inherited, Permission::ViewChannel, true));
+        assert!(!effective_channel_permission(
+            "voice",
+            inherited,
+            Permission::SendMessages,
+            false
+        ));
+        assert!(!effective_channel_permission(
+            "text",
+            inherited,
+            Permission::Connect,
+            false
+        ));
+        assert!(effective_channel_permission(
+            "voice",
+            inherited,
+            Permission::Connect,
+            false
+        ));
+        assert!(!effective_channel_permission(
+            "announcement",
+            inherited,
+            Permission::SendMessages,
+            false
+        ));
+        assert!(effective_channel_permission(
+            "announcement",
+            inherited | MANAGE_MESSAGES,
+            Permission::SendMessages,
+            false
+        ));
+        assert!(effective_channel_permission(
+            "text",
+            inherited,
+            Permission::ViewChannel,
+            true
+        ));
     }
 
     #[test]
