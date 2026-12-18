@@ -119,7 +119,9 @@ impl MessageService {
                 vec![SqlValue::Uuid(channel.community_id), SqlValue::Uuid(channel_id), SqlValue::Uuid(parent_id)],
             )?).await?;
             if parent.is_none() {
-                return Err(MessageError::InvalidInput("reply target must be a message in this channel"));
+                return Err(MessageError::InvalidInput(
+                    "reply target must be a message in this channel",
+                ));
             }
         }
         let id = Uuid::new_v4();
@@ -148,7 +150,15 @@ impl MessageService {
         };
         let message_id = uuid_field(&row, "id")?;
         if created {
-            record_audit(&mut *tx, channel.community_id, channel_id, message_id, account_id, "message.created").await?;
+            record_audit(
+                &mut *tx,
+                channel.community_id,
+                channel_id,
+                message_id,
+                account_id,
+                "message.created",
+            )
+            .await?;
         }
         let message = load_message(&mut *tx, message_id).await?;
         tx.commit().await?;
@@ -166,7 +176,9 @@ impl MessageService {
     ) -> Result<MessagePage, MessageError> {
         let limit = limit.unwrap_or(DEFAULT_MESSAGE_PAGE_SIZE);
         if !(1..=MAX_MESSAGE_PAGE_SIZE).contains(&limit) {
-            return Err(MessageError::InvalidInput("message page size must be between 1 and 100"));
+            return Err(MessageError::InvalidInput(
+                "message page size must be between 1 and 100",
+            ));
         }
         let slug = validate_slug(slug)?;
         let mut tx = self.database.begin().await?;
@@ -178,25 +190,45 @@ impl MessageService {
             "SELECT jsonb_build_object('id', m.id, 'community_id', m.community_id, 'channel_id', m.channel_id, 'author_id', m.author_id, 'author_username', p.username, 'author_display_name', a.display_name, 'content', m.content, 'reply_to_id', m.reply_to_id, 'deleted', m.deleted_at IS NOT NULL, 'created_at', m.created_at::TEXT, 'edited_at', m.edited_at::TEXT) FROM drift_messages m JOIN drift_accounts a ON a.id = m.author_id JOIN drift_user_profiles p ON p.account_id = m.author_id WHERE m.channel_id = $1 ORDER BY m.created_at DESC, m.id DESC LIMIT $2"
         };
         let parameters = if let Some(before) = before {
-            vec![SqlValue::Uuid(channel_id), SqlValue::Uuid(before), SqlValue::I64(i64::from(limit) + 1)]
+            vec![
+                SqlValue::Uuid(channel_id),
+                SqlValue::Uuid(before),
+                SqlValue::I64(i64::from(limit) + 1),
+            ]
         } else {
-            vec![SqlValue::Uuid(channel_id), SqlValue::I64(i64::from(limit) + 1)]
+            vec![
+                SqlValue::Uuid(channel_id),
+                SqlValue::I64(i64::from(limit) + 1),
+            ]
         };
-        let mut rows = tx.fetch_all_json(SqlStatement::new(sql, parameters)?).await?;
+        let mut rows = tx
+            .fetch_all_json(SqlStatement::new(sql, parameters)?)
+            .await?;
         if before.is_some() && rows.is_empty() {
             let cursor_exists = tx.fetch_optional_json(SqlStatement::new(
                 "SELECT jsonb_build_object('id', id) FROM drift_messages WHERE channel_id = $1 AND id = $2",
                 vec![SqlValue::Uuid(channel_id), SqlValue::Uuid(before.unwrap_or(Uuid::nil()))],
             )?).await?;
             if cursor_exists.is_none() {
-                return Err(MessageError::InvalidInput("before cursor must identify a message in this channel"));
+                return Err(MessageError::InvalidInput(
+                    "before cursor must identify a message in this channel",
+                ));
             }
         }
         let has_more = rows.len() > limit as usize;
-        if has_more { rows.truncate(limit as usize); }
-        let mut items = rows.into_iter().map(parse_message).collect::<Result<Vec<_>, _>>()?;
+        if has_more {
+            rows.truncate(limit as usize);
+        }
+        let mut items = rows
+            .into_iter()
+            .map(parse_message)
+            .collect::<Result<Vec<_>, _>>()?;
         items.reverse();
-        let next_before = if has_more { items.first().map(|item| item.id) } else { None };
+        let next_before = if has_more {
+            items.first().map(|item| item.id)
+        } else {
+            None
+        };
         tx.rollback().await?;
         Ok(MessagePage { items, next_before })
     }
@@ -219,15 +251,27 @@ impl MessageService {
             "SELECT jsonb_build_object('author_id', author_id, 'deleted', deleted_at IS NOT NULL) FROM drift_messages WHERE community_id = $1 AND channel_id = $2 AND id = $3 FOR UPDATE",
             vec![SqlValue::Uuid(channel.community_id), SqlValue::Uuid(channel_id), SqlValue::Uuid(message_id)],
         )?).await?.ok_or(MessageError::NotFound)?;
-        if bool_field(&existing, "deleted")? { return Err(MessageError::Conflict); }
-        if uuid_field(&existing, "author_id")? != account_id && !has_permission(&channel, MANAGE_MESSAGES) {
+        if bool_field(&existing, "deleted")? {
+            return Err(MessageError::Conflict);
+        }
+        if uuid_field(&existing, "author_id")? != account_id
+            && !has_permission(&channel, MANAGE_MESSAGES)
+        {
             return Err(MessageError::Forbidden);
         }
         tx.execute(SqlStatement::new(
             "UPDATE drift_messages SET content = $1, edited_at = CURRENT_TIMESTAMP WHERE id = $2 AND channel_id = $3 AND deleted_at IS NULL",
             vec![SqlValue::Text(content), SqlValue::Uuid(message_id), SqlValue::Uuid(channel_id)],
         )?).await?;
-        record_audit(&mut *tx, channel.community_id, channel_id, message_id, account_id, "message.edited").await?;
+        record_audit(
+            &mut *tx,
+            channel.community_id,
+            channel_id,
+            message_id,
+            account_id,
+            "message.edited",
+        )
+        .await?;
         let message = load_message(&mut *tx, message_id).await?;
         tx.commit().await?;
         Ok(message)
@@ -249,7 +293,9 @@ impl MessageService {
             "SELECT jsonb_build_object('author_id', author_id, 'deleted', deleted_at IS NOT NULL) FROM drift_messages WHERE community_id = $1 AND channel_id = $2 AND id = $3 FOR UPDATE",
             vec![SqlValue::Uuid(channel.community_id), SqlValue::Uuid(channel_id), SqlValue::Uuid(message_id)],
         )?).await?.ok_or(MessageError::NotFound)?;
-        if bool_field(&existing, "deleted")? { return Err(MessageError::NotFound); }
+        if bool_field(&existing, "deleted")? {
+            return Err(MessageError::NotFound);
+        }
         if uuid_field(&existing, "author_id")? != account_id && !has_permission(&channel, MANAGE_MESSAGES) {
             return Err(MessageError::Forbidden);
         }
@@ -257,7 +303,15 @@ impl MessageService {
             "UPDATE drift_messages SET content = '', deleted_at = CURRENT_TIMESTAMP WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL",
             vec![SqlValue::Uuid(message_id), SqlValue::Uuid(channel_id)],
         )?).await?;
-        record_audit(&mut *tx, channel.community_id, channel_id, message_id, account_id, "message.deleted").await?;
+        record_audit(
+            &mut *tx,
+            channel.community_id,
+            channel_id,
+            message_id,
+            account_id,
+            "message.deleted",
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -309,14 +363,20 @@ fn require_readable(channel: &ChannelContext) -> Result<(), MessageError> {
 }
 
 fn has_permission(channel: &ChannelContext, permission: i64) -> bool {
-    if channel.owner || channel.base & ADMINISTRATOR != 0 { return true; }
-    if permission == VIEW_CHANNEL && channel.base & MANAGE_CHANNELS != 0 { return true; }
+    if channel.owner || channel.base & ADMINISTRATOR != 0 {
+        return true;
+    }
+    if permission == VIEW_CHANNEL && channel.base & MANAGE_CHANNELS != 0 {
+        return true;
+    }
     let effective = (channel.base & !channel.deny) | channel.allow;
     effective & permission == permission
 }
 
 fn can_send(channel: &ChannelContext) -> bool {
-    if channel.kind == "voice" { return false; }
+    if channel.kind == "voice" {
+        return false;
+    }
     has_permission(channel, SEND_MESSAGES)
         && (channel.kind != "announcement" || has_permission(channel, MANAGE_MESSAGES))
 }
@@ -366,10 +426,15 @@ fn parse_message(value: Value) -> Result<Message, MessageError> {
 fn validate_content(value: &str) -> Result<String, MessageError> {
     let value = value.trim();
     let length = value.chars().count();
-    if length == 0 || length > MESSAGE_CONTENT_MAX
-        || value.chars().any(|character| character.is_control() && character != '\n' && character != '\t')
+    if length == 0
+        || length > MESSAGE_CONTENT_MAX
+        || value
+            .chars()
+            .any(|character| character.is_control() && character != '\n' && character != '\t')
     {
-        return Err(MessageError::InvalidInput("message content must contain 1-4000 visible characters"));
+        return Err(MessageError::InvalidInput(
+            "message content must contain 1-4000 visible characters",
+        ));
     }
     Ok(value.to_owned())
 }
@@ -377,7 +442,9 @@ fn validate_content(value: &str) -> Result<String, MessageError> {
 fn validate_slug(value: &str) -> Result<String, MessageError> {
     let value = value.trim();
     if !(3..=48).contains(&value.len())
-        || !value.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
         || !value.as_bytes()[0].is_ascii_alphanumeric()
         || !value.as_bytes()[value.len() - 1].is_ascii_alphanumeric()
     {
@@ -387,34 +454,51 @@ fn validate_slug(value: &str) -> Result<String, MessageError> {
 }
 
 fn uuid_field(value: &Value, key: &str) -> Result<Uuid, MessageError> {
-    value.get(key).and_then(Value::as_str).and_then(|value| Uuid::parse_str(value).ok())
-        .ok_or_else(|| MessageError::InvalidStoredData(format!("missing or invalid UUID field {key}")))
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .and_then(|value| Uuid::parse_str(value).ok())
+        .ok_or_else(|| {
+            MessageError::InvalidStoredData(format!("missing or invalid UUID field {key}"))
+        })
 }
 fn optional_uuid(value: &Value, key: &str) -> Result<Option<Uuid>, MessageError> {
     match value.get(key) {
         Some(Value::Null) => Ok(None),
-        Some(Value::String(value)) => Uuid::parse_str(value).map(Some)
+        Some(Value::String(value)) => Uuid::parse_str(value)
+            .map(Some)
             .map_err(|_| MessageError::InvalidStoredData(format!("invalid UUID field {key}"))),
-        _ => Err(MessageError::InvalidStoredData(format!("missing optional UUID field {key}"))),
+        _ => Err(MessageError::InvalidStoredData(format!(
+            "missing optional UUID field {key}"
+        ))),
     }
 }
 fn string_field(value: &Value, key: &str) -> Result<String, MessageError> {
-    value.get(key).and_then(Value::as_str).map(str::to_owned)
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
         .ok_or_else(|| MessageError::InvalidStoredData(format!("missing string field {key}")))
 }
 fn optional_string(value: &Value, key: &str) -> Result<Option<String>, MessageError> {
     match value.get(key) {
         Some(Value::Null) => Ok(None),
         Some(Value::String(value)) => Ok(Some(value.clone())),
-        _ => Err(MessageError::InvalidStoredData(format!("missing optional string field {key}"))),
+        _ => Err(MessageError::InvalidStoredData(format!(
+            "missing optional string field {key}"
+        ))),
     }
 }
 fn bool_field(value: &Value, key: &str) -> Result<bool, MessageError> {
-    value.get(key).and_then(Value::as_bool)
+    value
+        .get(key)
+        .and_then(Value::as_bool)
         .ok_or_else(|| MessageError::InvalidStoredData(format!("missing boolean field {key}")))
 }
 fn i64_field(value: &Value, key: &str) -> Result<i64, MessageError> {
-    value.get(key).and_then(Value::as_i64)
+    value
+        .get(key)
+        .and_then(Value::as_i64)
         .ok_or_else(|| MessageError::InvalidStoredData(format!("missing integer field {key}")))
 }
 
