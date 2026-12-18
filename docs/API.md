@@ -201,6 +201,7 @@ All routes below require an authenticated bearer session and an active workspace
 | PUT/DELETE | `/api/v1/communities/{slug}/categories/{category_id}` | Rename/reorder or delete category; `MANAGE_CHANNELS` |
 | GET/POST | `/api/v1/communities/{slug}/roles` | List roles or create role; creation requires `MANAGE_ROLES` |
 | PUT/DELETE | `/api/v1/communities/{slug}/roles/{role_id}` | Update or delete a custom role; `MANAGE_ROLES` and role hierarchy |
+| GET | `/api/v1/communities/{slug}/members/{username}/roles` | List a member's assigned custom roles |
 | PUT/DELETE | `/api/v1/communities/{slug}/members/{username}/roles/{role_id}` | Assign or remove a custom role; `MANAGE_ROLES` and role hierarchy |
 | PUT/DELETE | `/api/v1/communities/{slug}/channels/{channel_id}/permissions/{role_id}` | Set or reset channel role override; `MANAGE_ROLES` and role hierarchy |
 
