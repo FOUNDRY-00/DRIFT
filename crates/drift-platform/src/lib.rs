@@ -1,8 +1,8 @@
 //! Core DRIFT application runtime, service contracts, and infrastructure boundaries.
 
 pub mod api;
-pub mod contracts;
 pub mod communities;
+pub mod contracts;
 pub mod events;
 pub mod health;
 pub mod identity;
@@ -27,7 +27,9 @@ use crate::{
     contracts::{ContractError, ModuleContext, ServiceRegistry},
     events::EventBus,
     health::HealthService,
-    modules::{CommunitiesModule, CoreModule, IdentityModule, ModuleError, ModuleRegistry, UsersModule},
+    modules::{
+        CommunitiesModule, CoreModule, IdentityModule, ModuleError, ModuleRegistry, UsersModule,
+    },
     persistence::{Database, DatabaseError, DatabaseHandle, PgDatabase},
     shutdown::shutdown_signal,
     tasks::{TaskError, TaskSupervisor},
