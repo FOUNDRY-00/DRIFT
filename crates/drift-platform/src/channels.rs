@@ -274,9 +274,14 @@ impl ChannelService {
                 channels.push(Channel { can_view: true, can_send, can_connect, can_speak, ..channel });
             }
         }
+        let can_manage_channels = match self.require_workspace_permission(&mut *tx, community.id, account_id, MANAGE_CHANNELS).await {
+            Ok(()) => true,
+            Err(ChannelError::Forbidden) => false,
+            Err(error) => return Err(error),
+        };
         let visible_category_ids = channels.iter().filter_map(|channel| channel.category_id).collect::<Vec<_>>();
         let categories = categories.into_iter().map(parse_category).collect::<Result<Vec<_>, _>>()?
-            .into_iter().filter(|category| visible_category_ids.contains(&category.id)).collect();
+            .into_iter().filter(|category| can_manage_channels || visible_category_ids.contains(&category.id)).collect();
         tx.rollback().await?;
         Ok((categories, channels))
     }
@@ -526,6 +531,7 @@ impl ChannelService {
     ) -> Result<CommunityRole, ChannelError> {
         let name = validate_name(name)?;
         let color = validate_color(color)?;
+        validate_position(position)?;
         validate_permissions(permissions)?;
         let mut tx = self.database.begin().await?;
         let community = community_by_slug(&mut *tx, slug, true).await?;
@@ -854,9 +860,10 @@ mod tests {
 
     #[test]
     fn channel_override_permissions_exclude_workspace_authority() {
-        assert_eq!(validate_permissions(VIEW_CHANNEL | SEND_MESSAGES), Ok(()));
+        assert!(validate_permissions(VIEW_CHANNEL | SEND_MESSAGES).is_ok());
         assert!(matches!(validate_permissions(ADMINISTRATOR), Ok(())));
         assert_ne!((MANAGE_ROLES | VIEW_CHANNEL) & !CHANNEL_OVERRIDE_PERMISSIONS, 0);
+        assert_eq!((SEND_MESSAGES | VIEW_CHANNEL) & !CHANNEL_OVERRIDE_PERMISSIONS, 0);
     }
 
     #[test]
