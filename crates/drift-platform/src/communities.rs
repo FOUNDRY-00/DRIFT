@@ -1134,6 +1134,27 @@ mod tests {
             service.get(member_id, "drift-builders").await?.id,
             community.id
         );
+        service.join(member_id, "drift-builders").await?;
+        assert_eq!(service.members(owner_id, "drift-builders").await?.len(), 2);
+        assert!(matches!(
+            service.join(member_id, "drift-builders").await,
+            Err(CommunityError::Conflict)
+        ));
+        service.leave(member_id, "drift-builders").await?;
+        assert!(matches!(
+            service.leave(owner_id, "drift-builders").await,
+            Err(CommunityError::Conflict)
+        ));
+
+        let private = service
+            .create(
+                owner_id,
+                "Private Lab",
+                "private-lab",
+                "",
+                CommunityVisibility::Private,
+            )
+            .await?;
         let profiles = crate::profiles::ProfileService::new(database.clone());
         let blocked_invitation = service
             .invite(owner_id, "private-lab", &member_username)
@@ -1169,27 +1190,7 @@ mod tests {
             .respond_invitation(member_id, replacement_invitation.id, false)
             .await?;
 
-        service.join(member_id, "drift-builders").await?;
-        assert_eq!(service.members(owner_id, "drift-builders").await?.len(), 2);
-        assert!(matches!(
-            service.join(member_id, "drift-builders").await,
-            Err(CommunityError::Conflict)
-        ));
-        service.leave(member_id, "drift-builders").await?;
-        assert!(matches!(
-            service.leave(owner_id, "drift-builders").await,
-            Err(CommunityError::Conflict)
-        ));
 
-        let private = service
-            .create(
-                owner_id,
-                "Private Lab",
-                "private-lab",
-                "",
-                CommunityVisibility::Private,
-            )
-            .await?;
         assert!(matches!(
             service.get(invitee_id, "private-lab").await,
             Err(CommunityError::NotFound)
