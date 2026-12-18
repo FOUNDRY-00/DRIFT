@@ -1332,6 +1332,11 @@ mod tests {
             .await?;
         assert_eq!(service.preferences(alice_id).await?, preferences);
 
+        let mut alice_privacy = service.privacy(alice_id).await?;
+        alice_privacy.show_online_status = true;
+        alice_privacy.show_activity_status = true;
+        service.update_privacy(alice_id, alice_privacy.clone()).await?;
+
         let online = service
             .set_presence(alice_id, "online", Some("Building DRIFT"))
             .await?;
@@ -1340,7 +1345,6 @@ mod tests {
         assert_eq!(visible.state, "online");
         assert_eq!(visible.activity.as_deref(), Some("Building DRIFT"));
 
-        let mut alice_privacy = service.privacy(alice_id).await?;
         alice_privacy.show_activity_status = false;
         service.update_privacy(alice_id, alice_privacy).await?;
         let hidden_activity = service.presence(bob_id, "alice_drift").await?;
