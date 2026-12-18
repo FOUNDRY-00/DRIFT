@@ -31,3 +31,14 @@ Every module must document trust boundaries, sensitive data, authorization assum
 ## Scope limitations
 
 Phase 02 is not an authentication system, authorization engine, secrets manager, encryption implementation, durable event broker, or production security review. Request body limits, endpoint-specific timeout policy, API error envelopes, rate limiting, and public business endpoints must be designed before adding unauthenticated domain routes.
+
+
+## Phase 03 identity security boundary
+
+- Passwords are Argon2id hashes; raw credentials are not persisted or logged.
+- Session bearer tokens are random 256-bit values. Only SHA-256 digests are stored in PostgreSQL.
+- API responses are marked no-store; JSON bodies are capped at 16 KiB.
+- Login failures use a generic response and unknown accounts trigger a dummy Argon2 verification.
+- Password changes revoke all active sessions; logout revokes the presented session.
+- Identity audit records must never contain passwords, bearer tokens, password hashes, or authorization headers.
+- Email verification, password recovery, MFA, and distributed registration/login throttling are not part of Phase 03. Public deployment must not occur until TLS termination, trusted-edge rate limiting, verification/recovery workflows, monitoring, and abuse response are in place.
