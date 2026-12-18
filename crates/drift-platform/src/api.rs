@@ -1039,8 +1039,9 @@ mod tests {
         ));
         let database = Arc::new(TestDatabase { ready: true });
         let identity = Arc::new(IdentityService::new(database.clone()));
-        let profiles = Arc::new(ProfileService::new(database));
-        let app = router(health, EventBus::default(), identity, profiles);
+        let profiles = Arc::new(ProfileService::new(database.clone()));
+        let communities = Arc::new(CommunityService::new(database));
+        let app = router(health, EventBus::default(), identity, profiles, communities);
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/health/live");
         let response = app.oneshot(request).await;
@@ -1067,8 +1068,9 @@ mod tests {
         ));
         let database = Arc::new(TestDatabase { ready: false });
         let identity = Arc::new(IdentityService::new(database.clone()));
-        let profiles = Arc::new(ProfileService::new(database));
-        let app = router(health, EventBus::default(), identity, profiles);
+        let profiles = Arc::new(ProfileService::new(database.clone()));
+        let communities = Arc::new(CommunityService::new(database));
+        let app = router(health, EventBus::default(), identity, profiles, communities);
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/health/ready");
         let response = app.oneshot(request).await;
@@ -1084,8 +1086,9 @@ mod tests {
         let database = Arc::new(TestDatabase { ready: true });
         let health = Arc::new(HealthService::new("test-service", database.clone()));
         let identity = Arc::new(IdentityService::new(database.clone()));
-        let profiles = Arc::new(ProfileService::new(database));
-        let app = router(health, EventBus::default(), identity, profiles);
+        let profiles = Arc::new(ProfileService::new(database.clone()));
+        let communities = Arc::new(CommunityService::new(database));
+        let app = router(health, EventBus::default(), identity, profiles, communities);
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/accounts/me");
         let response = app.oneshot(request).await;
@@ -1108,8 +1111,9 @@ mod tests {
         let database = Arc::new(TestDatabase { ready: true });
         let health = Arc::new(HealthService::new("test-service", database.clone()));
         let identity = Arc::new(IdentityService::new(database.clone()));
-        let profiles = Arc::new(ProfileService::new(database));
-        let app = router(health, EventBus::default(), identity, profiles);
+        let profiles = Arc::new(ProfileService::new(database.clone()));
+        let communities = Arc::new(CommunityService::new(database));
+        let app = router(health, EventBus::default(), identity, profiles, communities);
         let body = format!(r#"{{"email":"{}"}}"#, "a".repeat(20 * 1024));
         let request = Request::builder()
             .method("POST")
