@@ -567,8 +567,8 @@ mod tests {
     #[test]
     fn normalizes_email_and_rejects_invalid_addresses() {
         assert_eq!(
-            normalize_email("  Person@Example.COM "),
-            Ok("person@example.com".to_owned())
+            normalize_email("  Person@Example.COM ").ok(),
+            Some("person@example.com".to_owned())
         );
         assert!(normalize_email("not-an-email").is_err());
         assert!(normalize_email(&"a".repeat(300)).is_err());
@@ -576,7 +576,7 @@ mod tests {
 
     #[test]
     fn validates_display_names_and_password_policy() {
-        assert_eq!(validate_display_name("  Drift User  "), Ok("Drift User".to_owned()));
+        assert_eq!(validate_display_name("  Drift User  ").ok(), Some("Drift User".to_owned()));
         assert!(validate_display_name(" ").is_err());
         assert!(validate_display_name("invalid\nname").is_err());
         assert!(validate_password("short-password").is_err());
@@ -593,10 +593,10 @@ mod tests {
         if let (Ok(first), Ok(second)) = (first, second) {
             assert_ne!(first, second);
             assert_eq!(
-                verify_password_sync(b"correct horse battery staple", &first),
-                Ok(true)
+                verify_password_sync(b"correct horse battery staple", &first).ok(),
+                Some(true)
             );
-            assert_eq!(verify_password_sync(b"wrong password", &first), Ok(false));
+            assert_eq!(verify_password_sync(b"wrong password", &first).ok(), Some(false));
         }
     }
 
@@ -606,7 +606,7 @@ mod tests {
         let (second, second_digest) = issue_token();
         assert_ne!(first, second);
         assert_ne!(first_digest, second_digest);
-        assert_eq!(token_digest(&first), Ok(first_digest));
+        assert_eq!(token_digest(&first).ok(), Some(first_digest));
         assert!(token_digest("not-a-token").is_err());
     }
 
