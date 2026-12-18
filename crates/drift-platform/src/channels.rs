@@ -901,5 +901,126 @@ mod tests {
         assert_eq!(ADMINISTRATOR & KNOWN_PERMISSIONS, ADMINISTRATOR);
         assert_eq!(ADMINISTRATOR & LEGACY_ADMIN_PERMISSIONS, 0);
     }
+    #[tokio::test]
+    #[ignore = "requires PostgreSQL; CI runs this against its PostgreSQL service"]
+    async fn channel_roles_and_permission_inheritance_are_persisted() -> Result<(), Box<dyn std::error::Error>> {
+        let database_url = std::env::var("DRIFT_TEST_DATABASE_URL")?;
+        let database = Arc::new(crate::persistence::PgDatabase::connect(&database_url).await?);
+        let identity = crate::identity::IdentityService::new(database.clone());
+        let communities = crate::communities::CommunityService::new(database.clone());
+        let profiles = crate::profiles::ProfileService::new(database.clone());
+        let channels = ChannelService::new(database.clone());
+
+        let owner = identity.register(
+            &format!("phase06-owner-{}@example.test", Uuid::new_v4()),
+            "Channel Owner",
+            "owner-password-long-enough",
+        ).await?;
+        let member = identity.register(
+            &format!("phase06-member-{}@example.test", Uuid::new_v4()),
+            "Channel Member",
+            "member-password-long-enough",
+        ).await?;
+        let owner_id = owner.account.id;
+        let member_id = member.account.id;
+        let member_username = profiles.my_profile(member_id).await?.username;
+        let slug = format!("phase06-{}", Uuid::new_v4().simple());
+
+        let community = communities.create(
+            owner_id,
+            "Phase Six Workspace",
+            &slug,
+            "Channel and permission integration fixture",
+            crate::communities::CommunityVisibility::Public,
+        ).await?;
+        communities.join(member_id, &slug).await?;
+
+        let category = channels.create_category(owner_id, &slug, "Discussion", 0).await?;
+        let general = channels.create_channel(
+            owner_id, &slug, "general", "Public discussion",
+            ChannelKind::Text, Some(category.id), 0,
+        ).await?;
+        let private_room = channels.create_channel(
+            owner_id, &slug, "private-room", "Staff only",
+            ChannelKind::Text, Some(category.id), 1,
+        ).await?;
+
+        let roles = channels.list_roles(owner_id, &slug).await?;
+        let everyone = roles.iter().find(|role| role.is_default).ok_or("missing @everyone role")?;
+        let everyone_id = everyone.id;
+        let staff = channels.create_role(
+            owner_id, &slug, "Staff", None, 20, VIEW_CHANNEL | SEND_MESSAGES,
+        ).await?;
+        let moderators = channels.create_role(
+            owner_id, &slug, "Moderators", None, 50,
+            VIEW_CHANNEL | SEND_MESSAGES | MANAGE_ROLES,
+        ).await?;
+
+        channels.set_channel_override(
+            owner_id, &slug, private_room.id, everyone_id, 0, VIEW_CHANNEL,
+        ).await?;
+        channels.set_channel_override(
+            owner_id, &slug, private_room.id, staff.id, VIEW_CHANNEL | SEND_MESSAGES, 0,
+        ).await?;
+
+        assert!(!channels.check_permission(member_id, private_room.id, Permission::ViewChannel).await?);
+        let (visible_categories, visible_channels) = channels.list_channels(member_id, &slug).await?;
+        assert_eq!(visible_categories.len(), 1);
+        assert_eq!(visible_channels.len(), 1);
+        assert_eq!(visible_channels[0].id, general.id);
+
+        channels.assign_role(owner_id, &slug, &member_username, staff.id).await?;
+        channels.assign_role(owner_id, &slug, &member_username, moderators.id).await?;
+        assert!(channels.check_permission(member_id, private_room.id, Permission::ViewChannel).await?);
+        assert!(channels.check_permission(member_id, private_room.id, Permission::SendMessages).await?);
+        assert!(matches!(
+            channels.get_channel(member_id, "different-workspace", private_room.id).await,
+            Err(ChannelError::NotFound)
+        ));
+        let (_, visible_channels) = channels.list_channels(member_id, &slug).await?;
+        assert_eq!(visible_channels.len(), 2);
+
+        let helper = channels.create_role(
+            member_id, &slug, "Helper", None, 10, VIEW_CHANNEL,
+        ).await?;
+        assert_eq!(helper.name, "Helper");
+        assert!(matches!(
+            channels.create_role(member_id, &slug, "Escalated", None, 10, MANAGE_COMMUNITY).await,
+            Err(ChannelError::Forbidden)
+        ));
+        assert!(matches!(
+            channels.create_role(member_id, &slug, "Superuser", None, 10, ADMINISTRATOR).await,
+            Err(ChannelError::Forbidden)
+        ));
+        assert!(matches!(
+            channels.delete_role(member_id, &slug, moderators.id).await,
+            Err(ChannelError::Forbidden)
+        ));
+
+        channels.archive_channel(owner_id, &slug, private_room.id).await?;
+        assert!(matches!(
+            channels.get_channel(member_id, &slug, private_room.id).await,
+            Err(ChannelError::NotFound)
+        ));
+        channels.restore_channel(owner_id, &slug, private_room.id).await?;
+        assert!(channels.get_channel(member_id, &slug, private_room.id).await?.can_view);
+
+        let mut cleanup = database.begin().await?;
+        cleanup.execute(SqlStatement::new(
+            "DELETE FROM drift_channel_audit_events WHERE community_id = $1",
+            vec![SqlValue::Uuid(community.id)],
+        )?).await?;
+        cleanup.execute(SqlStatement::new(
+            "DELETE FROM drift_communities WHERE id = $1",
+            vec![SqlValue::Uuid(community.id)],
+        )?).await?;
+        cleanup.execute(SqlStatement::new(
+            "DELETE FROM drift_accounts WHERE id IN ($1, $2)",
+            vec![SqlValue::Uuid(owner_id), SqlValue::Uuid(member_id)],
+        )?).await?;
+        cleanup.commit().await?;
+        Ok(())
+    }
+
 }
 
