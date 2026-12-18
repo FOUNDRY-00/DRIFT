@@ -12,9 +12,9 @@ use crate::{
     contracts::{ContractError, ModuleContext},
     health::HealthService,
     identity::IdentityService,
+    messaging::MessageService,
     persistence::DatabaseHandle,
     profiles::ProfileService,
-    messaging::MessageService,
 };
 
 /// Errors produced by the platform module lifecycle.
@@ -351,19 +351,29 @@ pub struct MessagingModule;
 
 #[async_trait]
 impl PlatformModule for MessagingModule {
-    fn name(&self) -> &'static str { "messaging" }
+    fn name(&self) -> &'static str {
+        "messaging"
+    }
 
-    fn dependencies(&self) -> &'static [&'static str] { &["channels"] }
+    fn dependencies(&self) -> &'static [&'static str] {
+        &["channels"]
+    }
 
     async fn register(&self, context: &ModuleContext) -> Result<(), ModuleError> {
         let database = context.services.resolve::<DatabaseHandle>()?;
-        context.services.register(MessageService::new(Arc::clone(&database.0)))?;
+        context
+            .services
+            .register(MessageService::new(Arc::clone(&database.0)))?;
         Ok(())
     }
 
-    async fn start(&self, _context: &ModuleContext) -> Result<(), ModuleError> { Ok(()) }
+    async fn start(&self, _context: &ModuleContext) -> Result<(), ModuleError> {
+        Ok(())
+    }
 
-    async fn stop(&self, _context: &ModuleContext) -> Result<(), ModuleError> { Ok(()) }
+    async fn stop(&self, _context: &ModuleContext) -> Result<(), ModuleError> {
+        Ok(())
+    }
 }
 
 /// Communities module that publishes the workspace and membership service.
