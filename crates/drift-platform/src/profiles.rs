@@ -1275,6 +1275,7 @@ mod tests {
             alice_profile.avatar_url.as_deref(),
             Some("https://cdn.example.test/alice.webp")
         );
+        assert_eq!(service.presence(alice_id, "alice_drift").await?.state, "offline");
         assert!(matches!(
             service
                 .update_profile(bob_id, "alice_drift", "Bob", "", None)
@@ -1358,6 +1359,10 @@ mod tests {
         service.update_privacy(alice_id, private_settings).await?;
         assert!(matches!(
             service.public_profile(bob_id, "alice_drift").await,
+            Err(ProfileError::NotFound)
+        ));
+        assert!(matches!(
+            service.presence(bob_id, "alice_drift").await,
             Err(ProfileError::NotFound)
         ));
         assert_eq!(
