@@ -11,8 +11,8 @@ CREATE TABLE drift_media_assets (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     ready_at TIMESTAMPTZ,
     deleted_at TIMESTAMPTZ,
-    CONSTRAINT drift_media_assets_ready_consistency CHECK ((status = 'ready') = (ready_at IS NOT NULL)),
-    CONSTRAINT drift_media_assets_deleted_consistency CHECK ((status = 'deleted') = (deleted_at IS NOT NULL))
+    CONSTRAINT drift_media_assets_ready_consistency CHECK (status <> 'ready' OR ready_at IS NOT NULL),
+    CONSTRAINT drift_media_assets_deleted_consistency CHECK (status <> 'deleted' OR deleted_at IS NOT NULL)
 );
 CREATE INDEX drift_media_assets_owner_idx
     ON drift_media_assets(owner_account_id, created_at DESC, id DESC);
