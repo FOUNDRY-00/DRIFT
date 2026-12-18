@@ -345,4 +345,49 @@ mod tests {
         };
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
+
+    #[tokio::test]
+    async fn protected_account_route_requires_a_bearer_session() {
+        let database = Arc::new(TestDatabase { ready: true });
+        let health = Arc::new(HealthService::new("test-service", database.clone()));
+        let identity = Arc::new(IdentityService::new(database));
+        let app = router(health, EventBus::default(), identity);
+        let mut request = Request::new(Body::empty());
+        *request.uri_mut() = axum::http::Uri::from_static("/api/v1/accounts/me");
+        let response = app.oneshot(request).await;
+        let response = match response {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).and_then(|value| value.to_str().ok()),
+            Some("no-store")
+        );
+    }
+
+    #[tokio::test]
+    async fn authentication_endpoint_rejects_oversized_json_before_handling() {
+        let database = Arc::new(TestDatabase { ready: true });
+        let health = Arc::new(HealthService::new("test-service", database.clone()));
+        let identity = Arc::new(IdentityService::new(database));
+        let app = router(health, EventBus::default(), identity);
+        let body = format!("{{\\"email\\":\\"{}\\"}}", "a".repeat(20 * 1024));
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/v1/auth/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body));
+        let request = match request {
+            Ok(request) => request,
+            Err(error) => panic!("test request construction failed: {error}"),
+        };
+        let response = app.oneshot(request).await;
+        let response = match response {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
 }
