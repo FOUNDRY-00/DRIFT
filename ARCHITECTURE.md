@@ -77,3 +77,16 @@ The users module depends on identity and owns public profile metadata, usernames
 - Profile and presence reads enforce privacy and bilateral block visibility.
 - Presence is a 90-second database lease. Phase 08 owns realtime fan-out and multi-node synchronization.
 - Phase 04 stores only validated HTTPS avatar references. Phase 10 owns uploads, media processing, storage, and signed access.
+
+
+## Phase 07 messaging module
+
+The messaging module owns durable channel message persistence and message lifecycle policy. It depends on the Channels module and uses the platform database contract; authorization is re-evaluated from current workspace membership, role grants, and channel overrides on every request.
+
+- Messages are workspace- and channel-scoped records. Composite foreign keys prevent a message author from being outside the workspace and prevent replies from crossing channel boundaries.
+- Message creation uses client-generated idempotency nonces unique to an author/channel pair. Replays with identical payloads return the existing message; changed payloads conflict.
+- Timeline reads use bounded cursor pagination ordered by (created_at, id). The API returns messages chronologically within each page.
+- Edit and delete operations are restricted to the author or a member with MANAGE_MESSAGES. Deletes are soft deletes, retaining tombstones and references.
+- Message audit records are durable and transactional, and deliberately omit message content.
+- The HTTP API exposes send, list, edit, and delete endpoints under the workspace/channel route hierarchy.
+- Realtime fan-out and multi-node synchronization remain Phase 08; media/attachments remain Phase 10; search/indexing remains Phase 12. Voice channel transport is not introduced here.
