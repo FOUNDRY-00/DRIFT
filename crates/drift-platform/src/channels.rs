@@ -566,7 +566,7 @@ impl ChannelService {
         if bool_field(&role, "is_default")? { return Err(ChannelError::InvalidInput("the @everyone role is implicit and cannot be assigned")); }
         self.require_role_authority(&mut *tx, community.id, actor_id, role_id).await?;
         let authority = self.role_authority(&mut *tx, community.id, actor_id).await?;
-        if !authority.owner && i64_field(&role, "permissions")? & !authority.permissions != 0 { return Err(ChannelError::Forbidden); }
+        if !authority.owner && (i64_field(&role, "permissions")? & !authority.permissions != 0 || i64_field(&role, "permissions")? & ADMINISTRATOR != 0) { return Err(ChannelError::Forbidden); }
         let inserted = tx.execute(SqlStatement::new("INSERT INTO drift_member_roles (community_id, account_id, role_id) SELECT $1, $2, $3 WHERE EXISTS (SELECT 1 FROM drift_community_members WHERE community_id = $1 AND account_id = $2) ON CONFLICT DO NOTHING", vec![SqlValue::Uuid(community.id), SqlValue::Uuid(target_id), SqlValue::Uuid(role_id)])?).await?;
         if inserted == 0 { return Err(ChannelError::NotFound); }
         record_audit(&mut *tx, community.id, actor_id, "role.assigned", json!({"role_id": role_id, "account_id": target_id})).await?;
@@ -683,7 +683,7 @@ impl ChannelService {
             if !authority.owner && authority.max_position <= 0 { return Err(ChannelError::Forbidden); }
             return Ok(());
         }
-        if !authority.owner && (i64_field(&role, "position")? >= i64::from(authority.max_position) || i64_field(&role, "permissions")? & !authority.permissions != 0) {
+        if !authority.owner && (i64_field(&role, "position")? >= i64::from(authority.max_position) || i64_field(&role, "permissions")? & !authority.permissions != 0 || i64_field(&role, "permissions")? & ADMINISTRATOR != 0) {
             return Err(ChannelError::Forbidden);
         }
         Ok(())
