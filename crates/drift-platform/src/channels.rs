@@ -55,7 +55,6 @@ const KNOWN_PERMISSIONS: i64 = VIEW_CHANNEL
     | INVITE_MEMBERS
     | VIEW_AUDIT_LOG
     | ADMINISTRATOR;
-const DEFAULT_MEMBER_PERMISSIONS: i64 = VIEW_CHANNEL | SEND_MESSAGES | CONNECT | SPEAK;
 const LEGACY_ADMIN_PERMISSIONS: i64 = DEFAULT_MEMBER_PERMISSIONS
     | MANAGE_MESSAGES
     | MANAGE_CHANNELS
@@ -522,7 +521,6 @@ impl ChannelService {
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_CHANNELS)
             .await?;
-        validate_position(position)?;
         if let Some(category_id) = category_id {
             let exists = tx.fetch_optional_json(SqlStatement::new(
                 "SELECT jsonb_build_object('id', id) FROM drift_channel_categories WHERE id = $1 AND community_id = $2",
@@ -709,9 +707,6 @@ impl ChannelService {
     ) -> Result<CommunityRole, ChannelError> {
         let name = validate_name(name)?;
         let color = validate_color(color)?;
-        validate_position(position)?;
-        validate_position(position)?;
-        validate_position(position)?;
         validate_position(position)?;
         validate_permissions(permissions)?;
         let mut tx = self.database.begin().await?;
