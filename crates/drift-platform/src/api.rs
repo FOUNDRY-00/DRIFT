@@ -1229,15 +1229,9 @@ mod tests {
         let profiles = Arc::new(ProfileService::new(database.clone()));
         let communities = Arc::new(CommunityService::new(database));
         let app = router(health, EventBus::default(), identity, profiles, communities);
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri("/api/v1/communities/mine")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let mut request = Request::new(Body::empty());
+        *request.uri_mut() = axum::http::Uri::from_static("/api/v1/communities/mine");
+        let response = app.oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
 
