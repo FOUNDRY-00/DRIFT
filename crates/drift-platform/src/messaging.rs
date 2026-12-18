@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use serde_json::{Value, json};
 use thiserror::Error;
 use uuid::Uuid;
@@ -125,25 +126,24 @@ impl MessageService {
             }
         }
         let id = Uuid::new_v4();
+        let fingerprint = request_fingerprint(&content, reply_to_id);
+        let fingerprint_hex = fingerprint.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
         let row = tx.fetch_optional_json(SqlStatement::new(
-            "INSERT INTO drift_messages (id, community_id, channel_id, author_id, client_nonce, reply_to_id, content) VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::UUID, $7) ON CONFLICT (channel_id, author_id, client_nonce) DO NOTHING RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'channel_id', channel_id, 'author_id', author_id, 'reply_to_id', reply_to_id, 'content', content, 'deleted', FALSE, 'created_at', created_at::TEXT, 'edited_at', NULL::TEXT)",
+            "INSERT INTO drift_messages (id, community_id, channel_id, author_id, client_nonce, reply_to_id, content, idempotency_fingerprint) VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::UUID, $7, $8) ON CONFLICT (channel_id, author_id, client_nonce) DO NOTHING RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'channel_id', channel_id, 'author_id', author_id, 'reply_to_id', reply_to_id, 'content', content, 'fingerprint', encode(idempotency_fingerprint, 'hex'), 'deleted', FALSE, 'created_at', created_at::TEXT, 'edited_at', NULL::TEXT)",
             vec![
                 SqlValue::Uuid(id), SqlValue::Uuid(channel.community_id), SqlValue::Uuid(channel_id),
                 SqlValue::Uuid(account_id), SqlValue::Uuid(client_nonce),
-                reply_to_id.map_or(SqlValue::Text(String::new()), SqlValue::Uuid), SqlValue::Text(content.clone()),
+                reply_to_id.map_or(SqlValue::Text(String::new()), SqlValue::Uuid), SqlValue::Text(content.clone()), SqlValue::Bytes(fingerprint.to_vec()),
             ],
         )?).await?;
         let (row, created) = if let Some(row) = row {
             (row, true)
         } else {
             let existing = tx.fetch_optional_json(SqlStatement::new(
-                "SELECT jsonb_build_object('id', id, 'community_id', community_id, 'channel_id', channel_id, 'author_id', author_id, 'reply_to_id', reply_to_id, 'content', content, 'deleted', deleted_at IS NOT NULL, 'created_at', created_at::TEXT, 'edited_at', edited_at::TEXT) FROM drift_messages WHERE channel_id = $1 AND author_id = $2 AND client_nonce = $3",
+                "SELECT jsonb_build_object('id', id, 'community_id', community_id, 'channel_id', channel_id, 'author_id', author_id, 'reply_to_id', reply_to_id, 'content', content, 'fingerprint', encode(idempotency_fingerprint, 'hex'), 'deleted', deleted_at IS NOT NULL, 'created_at', created_at::TEXT, 'edited_at', edited_at::TEXT) FROM drift_messages WHERE channel_id = $1 AND author_id = $2 AND client_nonce = $3",
                 vec![SqlValue::Uuid(channel_id), SqlValue::Uuid(account_id), SqlValue::Uuid(client_nonce)],
             )?).await?.ok_or(MessageError::Conflict)?;
-            if string_field(&existing, "content")? != content
-                || optional_uuid(&existing, "reply_to_id")? != reply_to_id
-                || bool_field(&existing, "deleted")?
-            {
+            if string_field(&existing, "fingerprint")? != fingerprint_hex {
                 return Err(MessageError::Conflict);
             }
             (existing, false)
@@ -421,6 +421,18 @@ fn parse_message(value: Value) -> Result<Message, MessageError> {
         created_at: string_field(&value, "created_at")?,
         edited_at: optional_string(&value, "edited_at")?,
     })
+}
+
+fn request_fingerprint(content: &str, reply_to_id: Option<Uuid>) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(content.as_bytes());
+    digest.update([0]);
+    if let Some(reply_to_id) = reply_to_id {
+        digest.update(reply_to_id.as_bytes());
+    } else {
+        digest.update([0; 16]);
+    }
+    digest.finalize().into()
 }
 
 fn validate_content(value: &str) -> Result<String, MessageError> {
@@ -724,6 +736,11 @@ mod tests {
             )
             .await?;
         assert_eq!(edited.content, "edited durable message");
+        let retry_after_edit = messages
+            .send(member_id, &slug, channel.id, nonce, "first durable message", None)
+            .await?;
+        assert_eq!(retry_after_edit.id, first.id);
+        assert_eq!(retry_after_edit.content, "edited durable message");
         assert!(
             messages
                 .delete(owner_id, &slug, channel.id, first.id)
