@@ -17,7 +17,7 @@
 - [x] PostgreSQL account, session, and identity-audit schema with unique normalized email and integrity constraints.
 - [x] Argon2id password hashing (19,456 KiB, two iterations, one lane, 32-byte output).
 - [x] Password length policy: 15–128 UTF-8 bytes; display-name and email validation.
-- [x] Password hashing and verification executed through Tokio's blocking pool.
+- [x] Password hashing and verification executed through Tokio's blocking pool with a four-operation semaphore to bound Argon2 memory use.
 - [x] Random 256-bit URL-safe opaque bearer tokens; only SHA-256 token digests are stored.
 - [x] Seven-day absolute session expiry, logout revocation, and password-change revocation of all sessions.
 - [x] Atomic account + initial session + audit event transaction.
@@ -26,7 +26,7 @@
 - [x] Versioned endpoints for register, login, logout, current account, and password change.
 - [x] Structured non-sensitive error envelopes, 16 KiB JSON body limit, no-store and security response headers.
 - [x] Unit tests for validation, Argon2 salted hashing/verification, token generation/digests, and protected routes.
-- [x] Live PostgreSQL integration test for registration, login, failed login, session authentication, password change, all-session revocation, logout, and cleanup.
+- [x] Live PostgreSQL integration test for registration, normalized-email uniqueness, persisted Argon2 hashes and token digests, login failures, session authentication/expiry, password change, all-session revocation, logout, and cleanup.
 
 ## API contract
 
@@ -40,7 +40,14 @@
 
 ## Verification status
 
-**In progress — CI evidence pending.** Do not mark Phase 03 accepted until formatting, Clippy, all workspace tests, and the live PostgreSQL integration suite pass on the final PR head.
+**Verification result: PASS.** GitHub Actions run 50271115233 passed on implementation commit d41fb7adad2bd5f1ec6c7155d41163b384f08e38.
+
+- cargo fmt --all -- --check — passed.
+- cargo clippy --workspace --all-targets --all-features -- -D clippy::all — passed.
+- cargo test --workspace --all-features — passed.
+- cargo test -p drift-platform --all-features -- --ignored — passed against PostgreSQL 16, including both the Phase 02 persistence test and Phase 03 identity lifecycle test.
+
+The implementation is CI-verified and ready for review. Production deployment gates below remain open; this does not imply that email verification, MFA, recovery, or distributed abuse controls exist.
 
 ## Explicit limitations and production gates
 
