@@ -31,7 +31,7 @@ CREATE TABLE drift_channels (
         FOREIGN KEY (community_id, category_id)
         REFERENCES drift_channel_categories (community_id, id) ON DELETE SET NULL (category_id),
     CONSTRAINT drift_channels_name_length CHECK (char_length(name) BETWEEN 2 AND 64),
-    CONSTRAINT drift_channels_name_format CHECK (name ~ '^[a-z0-9]([a-z0-9_-]*[a-z0-9])?),
+    CONSTRAINT drift_channels_name_format CHECK (name ~ '^[a-z0-9]([a-z0-9_-]*[a-z0-9])?$'),
     CONSTRAINT drift_channels_topic_length CHECK (char_length(topic) <= 1024),
     CONSTRAINT drift_channels_position CHECK (position >= 0),
     CONSTRAINT drift_channels_community_id_unique UNIQUE (community_id, id)
