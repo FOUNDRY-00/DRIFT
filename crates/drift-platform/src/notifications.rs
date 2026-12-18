@@ -106,7 +106,7 @@ impl NotificationService {
         }
 
         let row = tx.fetch_optional_json(SqlStatement::new(
-            "INSERT INTO drift_notifications (id, recipient_account_id, actor_account_id, notification_type, resource_type, resource_id, payload, dedupe_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (recipient_account_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING RETURNING jsonb_build_object('id', id, 'actor_account_id', actor_account_id, 'notification_type', notification_type, 'resource_type', resource_type, 'resource_id', resource_id, 'payload', payload, 'created_at', created_at::TEXT, 'read_at', read_at::TEXT)",
+            "INSERT INTO drift_notifications (id, recipient_account_id, actor_account_id, notification_type, resource_type, resource_id, payload, dedupe_key) VALUES ($1,$2,NULLIF($3,'')::UUID,$4,$5,NULLIF($6,'')::UUID,$7,NULLIF($8,'')) ON CONFLICT (recipient_account_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING RETURNING jsonb_build_object('id', id, 'actor_account_id', actor_account_id, 'notification_type', notification_type, 'resource_type', resource_type, 'resource_id', resource_id, 'payload', payload, 'created_at', created_at::TEXT, 'read_at', read_at::TEXT)",
             vec![
                 SqlValue::Uuid(Uuid::new_v4()), SqlValue::Uuid(input.recipient_account_id),
                 input.actor_account_id.map_or_else(|| SqlValue::Text(String::new()), SqlValue::Uuid),
