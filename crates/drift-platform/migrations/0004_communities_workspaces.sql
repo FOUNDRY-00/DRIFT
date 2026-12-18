@@ -53,7 +53,11 @@ DECLARE
     target_community UUID;
     target_owner UUID;
 BEGIN
-    target_community := COALESCE(NEW.id, OLD.id);
+    IF TG_TABLE_NAME = 'drift_communities' THEN
+        target_community := COALESCE(NEW.id, OLD.id);
+    ELSE
+        target_community := COALESCE(NEW.community_id, OLD.community_id);
+    END IF;
     SELECT owner_id INTO target_owner
     FROM drift_communities WHERE id = target_community;
     IF FOUND AND NOT EXISTS (
