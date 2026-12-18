@@ -67,7 +67,7 @@ Responses include X-Request-Id and X-Drift-Api-Version headers. Account email ad
 
 ## Engineering documents
 
-See ARCHITECTURE.md, ROADMAP.md, SECURITY.md, DEPENDENCIES.md, CONTRIBUTING.md, LICENSE-DECISION.md, CHANGELOG.md, docs/adr, and docs/phases.
+See ARCHITECTURE.md, ROADMAP.md, SECURITY.md, DEPENDENCIES.md, CONTRIBUTING.md, LICENSE-DECISION.md, CHANGELOG.md, [API reference](docs/API.md), docs/adr, and docs/phases.
 
 
 ## Event delivery guarantees
