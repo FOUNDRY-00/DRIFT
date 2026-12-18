@@ -93,6 +93,8 @@ CREATE TABLE drift_channel_role_overrides (
         FOREIGN KEY (role_id) REFERENCES drift_community_roles(id) ON DELETE CASCADE,
     CONSTRAINT drift_channel_overrides_nonnegative
         CHECK (allow_permissions >= 0 AND deny_permissions >= 0),
+    CONSTRAINT drift_channel_overrides_channel_scoped
+        CHECK (((allow_permissions | deny_permissions) & ~31) = 0),
     CONSTRAINT drift_channel_overrides_no_overlap
         CHECK ((allow_permissions & deny_permissions) = 0)
 );
