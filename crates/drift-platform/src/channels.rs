@@ -697,6 +697,25 @@ impl ChannelService {
         Ok(roles)
     }
 
+    /// List the custom roles assigned to a workspace member.
+    pub async fn member_roles(&self, account_id: Uuid, slug: &str, username: &str) -> Result<Vec<CommunityRole>, ChannelError> {
+        let mut tx = self.database.begin().await?;
+        let community = community_by_slug(&mut *tx, slug, false).await?;
+        require_member(&mut *tx, community.id, account_id).await?;
+        let target = tx.fetch_optional_json(SqlStatement::new(
+            "SELECT jsonb_build_object('id', a.id) FROM drift_accounts a JOIN drift_profiles p ON p.account_id = a.id JOIN drift_community_members cm ON cm.account_id = a.id AND cm.community_id = $2 WHERE p.username = $1 AND a.status = 'active'",
+            vec![SqlValue::Text(username.to_owned()), SqlValue::Uuid(community.id)],
+        )?).await?.ok_or(ChannelError::NotFound)?;
+        let target_id = uuid_field(&target, "id")?;
+        let rows = tx.fetch_all_json(SqlStatement::new(
+            "SELECT jsonb_build_object('id', r.id, 'community_id', r.community_id, 'name', r.name, 'color', r.color, 'position', r.position, 'permissions', r.permissions, 'is_default', r.is_default, 'created_at', r.created_at::TEXT) FROM drift_member_roles mr JOIN drift_community_roles r ON r.id = mr.role_id AND r.community_id = mr.community_id WHERE mr.community_id = $1 AND mr.account_id = $2 ORDER BY r.position DESC, r.id",
+            vec![SqlValue::Uuid(community.id), SqlValue::Uuid(target_id)],
+        )?).await?;
+        let roles = rows.into_iter().map(parse_role).collect::<Result<Vec<_>, _>>()?;
+        tx.rollback().await?;
+        Ok(roles)
+    }
+
     /// Create a custom role. Administrator bypass can only be granted by the workspace owner.
     pub async fn create_role(
         &self,
