@@ -1173,7 +1173,7 @@ mod tests {
             .await?;
         let mut expire = database.begin().await?;
         expire.execute(SqlStatement::new(
-            "UPDATE drift_community_invitations SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 minute' WHERE id = $1",
+            "UPDATE drift_community_invitations SET created_at = CURRENT_TIMESTAMP - INTERVAL '8 days', expires_at = CURRENT_TIMESTAMP - INTERVAL '1 minute' WHERE id = $1",
             vec![SqlValue::Uuid(expiring_invitation.id)],
         )?).await?;
         expire.commit().await?;
@@ -1189,7 +1189,6 @@ mod tests {
         service
             .respond_invitation(member_id, replacement_invitation.id, false)
             .await?;
-
 
         assert!(matches!(
             service.get(invitee_id, "private-lab").await,
