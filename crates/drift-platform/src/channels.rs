@@ -1699,22 +1699,26 @@ mod tests {
             .create_channel(
                 owner_id,
                 &slug,
-                "general",
-                "Public discussion",
-                ChannelKind::Text,
-                Some(category.id),
-                0,
+                CreateChannelInput {
+                    name: "general".into(),
+                    topic: "Public discussion".into(),
+                    kind: ChannelKind::Text,
+                    category_id: Some(category.id),
+                    position: 0,
+                },
             )
             .await?;
         let private_room = channels
             .create_channel(
                 owner_id,
                 &slug,
-                "private-room",
-                "Staff only",
-                ChannelKind::Text,
-                Some(category.id),
-                1,
+                CreateChannelInput {
+                    name: "private-room".into(),
+                    topic: "Staff only".into(),
+                    kind: ChannelKind::Text,
+                    category_id: Some(category.id),
+                    position: 1,
+                },
             )
             .await?;
 
