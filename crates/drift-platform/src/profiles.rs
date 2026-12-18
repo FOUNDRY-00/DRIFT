@@ -155,6 +155,9 @@ pub enum ProfileError {
     /// The persistence adapter failed.
     #[error(transparent)]
     Database(#[from] DatabaseError),
+    /// Stored profile data violated its typed contract.
+    #[error("stored user data is invalid")]
+    InvalidStoredData,
 }
 
 /// Database-backed user and relationship application service.
@@ -534,6 +537,7 @@ impl ProfileService {
     pub async fn unblock_user(&self, account_id: Uuid, target_username: &str) -> Result<(), ProfileError> {
         let target = self.account_id_for_username(target_username).await?;
         let mut tx = self.database.begin().await?;
+        lock_accounts(&mut *tx, account_id, target).await?;
         let changed = tx.execute(SqlStatement::new(
             "DELETE FROM drift_user_blocks WHERE blocker_id = $1 AND blocked_id = $2",
             vec![SqlValue::Uuid(account_id), SqlValue::Uuid(target)],
@@ -629,13 +633,15 @@ impl ProfileService {
             return Ok(Presence { state: "offline".to_owned(), activity: None, expires_at: None });
         }
         let previous = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object('state', state, 'activity', activity) \
+            "SELECT jsonb_build_object('state', state, 'activity', activity, \
+             'active', expires_at > CURRENT_TIMESTAMP) \
              FROM drift_user_presence WHERE account_id = $1 FOR UPDATE",
             vec![SqlValue::Uuid(account_id)],
         )?).await?;
         let changed_state = previous.as_ref().is_none_or(|value| {
             value.get("state").and_then(Value::as_str) != Some(state)
                 || value.get("activity").and_then(Value::as_str) != activity.as_deref()
+                || !value.get("active").and_then(Value::as_bool).unwrap_or(false)
         });
         tx.execute(SqlStatement::new(
             "INSERT INTO drift_user_presence (account_id, state, activity, expires_at) \
@@ -840,13 +846,15 @@ fn validate_avatar_url(input: &str) -> Result<String, ProfileError> {
 
 fn validate_locale(input: &str) -> Result<String, ProfileError> {
     let value = input.trim();
-    let valid = (2..=3).contains(&value.len())
-        && value.bytes().all(|byte| byte.is_ascii_lowercase())
-        || (5..=6).contains(&value.len())
-            && value.as_bytes().get(2) == Some(&b'-')
-            && value.as_bytes()[..2].iter().all(u8::is_ascii_lowercase)
-            && value.as_bytes()[3..].iter().all(u8::is_ascii_uppercase);
-    if !valid {
+    let mut parts = value.split('-');
+    let language = parts.next().unwrap_or_default();
+    let region = parts.next();
+    let valid_language = (2..=3).contains(&language.len())
+        && language.bytes().all(|byte| byte.is_ascii_lowercase());
+    let valid_region = region.is_none_or(|part| {
+        part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_uppercase())
+    });
+    if !valid_language || !valid_region || parts.next().is_some() {
         return Err(ProfileError::InvalidInput("locale must be a language tag such as en or en-US"));
     }
     Ok(value.to_owned())
@@ -865,7 +873,7 @@ fn uuid_field(value: &Value, field: &str) -> Option<Uuid> {
 }
 
 fn parse<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, ProfileError> {
-    serde_json::from_value(value).map_err(|_| ProfileError::InvalidInput("stored user data is invalid"))
+    serde_json::from_value(value).map_err(|_| ProfileError::InvalidStoredData)
 }
 
 fn parse_list<T: for<'de> Deserialize<'de>>(values: Vec<Value>) -> Result<Vec<T>, ProfileError> {
@@ -919,6 +927,7 @@ mod tests {
     fn locale_validation_accepts_language_and_region_tags() {
         assert!(validate_locale("en").is_ok());
         assert!(validate_locale("en-US").is_ok());
+        assert!(validate_locale("eng-US").is_ok());
         assert!(validate_locale("EN-us").is_err());
         assert!(validate_locale("english").is_err());
     }
