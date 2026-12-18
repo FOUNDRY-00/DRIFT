@@ -1525,6 +1525,8 @@ mod tests {
             Some("general")
         );
         assert!(validate_channel_name("General Room").is_err());
+        assert!(validate_channel_name("_general").is_err());
+        assert!(validate_channel_name("general_").is_err());
         assert_eq!(
             validate_color(Some("#a1B2c3")).ok().flatten().as_deref(),
             Some("#A1B2C3")
