@@ -26,6 +26,7 @@ use crate::{
     events::EventBus,
     health::HealthService,
     identity::{Account, AuthSession, IdentityError, IdentityService},
+    messaging::{Message, MessageError, MessagePage, MessageService},
     profiles::{
         ContactRequestPolicy, Presence, PrivacySettings, ProfileError, ProfileService,
         ProfileVisibility, RelationshipLists, UserPreferences, UserProfile,
@@ -60,6 +61,7 @@ struct ApiState {
     profiles: std::sync::Arc<ProfileService>,
     communities: std::sync::Arc<CommunityService>,
     channels: std::sync::Arc<ChannelService>,
+    messages: std::sync::Arc<MessageService>,
 }
 
 /// Construct the API router with health, account, authentication, and lifecycle routes.
@@ -71,6 +73,7 @@ pub fn router(
     profiles: std::sync::Arc<ProfileService>,
     communities: std::sync::Arc<CommunityService>,
     channels: std::sync::Arc<ChannelService>,
+    messages: std::sync::Arc<MessageService>,
 ) -> Router {
     Router::new()
         .route("/api/v1/health/live", get(liveness))
@@ -208,12 +211,21 @@ pub fn router(
             "/api/v1/communities/{slug}/channels/{channel_id}/permissions/{role_id}",
             axum::routing::put(set_channel_override).delete(delete_channel_override),
         )
+        .route(
+            "/api/v1/communities/{slug}/channels/{channel_id}/messages",
+            get(list_messages).post(send_message),
+        )
+        .route(
+            "/api/v1/communities/{slug}/channels/{channel_id}/messages/{message_id}",
+            axum::routing::put(edit_message).delete(delete_message),
+        )
         .with_state(ApiState {
             health,
             identity,
             profiles,
             communities,
             channels,
+            messages,
         })
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(events, request_lifecycle))
@@ -1058,6 +1070,54 @@ async fn delete_community(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, Deserialize)]
+struct SendMessageRequest {
+    client_nonce: Uuid,
+    content: String,
+    reply_to_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EditMessageRequest {
+    content: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct MessageListQuery {
+    before: Option<Uuid>,
+    limit: Option<u32>,
+}
+
+enum MessageApiError {
+    Unauthorized,
+    Message(MessageError),
+}
+
+impl From<MessageError> for MessageApiError {
+    fn from(error: MessageError) -> Self { Self::Message(error) }
+}
+
+impl IntoResponse for MessageApiError {
+    fn into_response(self) -> Response {
+        let (status, code, message) = match self {
+            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "invalid_session", "session is invalid or expired"),
+            Self::Message(MessageError::InvalidInput(message)) => (StatusCode::BAD_REQUEST, "invalid_request", message),
+            Self::Message(MessageError::NotFound) => (StatusCode::NOT_FOUND, "not_found", "message resource was not found"),
+            Self::Message(MessageError::Forbidden) => (StatusCode::FORBIDDEN, "forbidden", "message operation is not permitted"),
+            Self::Message(MessageError::Conflict) => (StatusCode::CONFLICT, "message_conflict", "message state conflicts with the request"),
+            Self::Message(MessageError::Database(error)) => {
+                tracing::error!(%error, "message operation failed internally");
+                (StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "the request could not be completed")
+            }
+            Self::Message(MessageError::InvalidStoredData(reason)) => {
+                tracing::error!(%reason, "message storage contract failed");
+                (StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "the request could not be completed")
+            }
+        };
+        (status, Json(json!({ "error": { "code": code, "message": message } }))).into_response()
+    }
+}
+
 enum ChannelApiError {
     Unauthorized,
     Channel(ChannelError),
@@ -1116,6 +1176,47 @@ impl IntoResponse for ChannelApiError {
         )
             .into_response()
     }
+}
+
+async fn list_messages(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, channel_id)): Path<(String, Uuid)>,
+    Query(query): Query<MessageListQuery>,
+) -> Result<Json<MessagePage>, MessageApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?).await.map_err(|_| MessageApiError::Unauthorized)?;
+    Ok(Json(state.messages.list(account.id, &slug, channel_id, query.before, query.limit).await?))
+}
+
+async fn send_message(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, channel_id)): Path<(String, Uuid)>,
+    Json(request): Json<SendMessageRequest>,
+) -> Result<(StatusCode, Json<Message>), MessageApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?).await.map_err(|_| MessageApiError::Unauthorized)?;
+    let message = state.messages.send(account.id, &slug, channel_id, request.client_nonce, &request.content, request.reply_to_id).await?;
+    Ok((StatusCode::CREATED, Json(message)))
+}
+
+async fn edit_message(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, channel_id, message_id)): Path<(String, Uuid, Uuid)>,
+    Json(request): Json<EditMessageRequest>,
+) -> Result<Json<Message>, MessageApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?).await.map_err(|_| MessageApiError::Unauthorized)?;
+    Ok(Json(state.messages.edit(account.id, &slug, channel_id, message_id, &request.content).await?))
+}
+
+async fn delete_message(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, channel_id, message_id)): Path<(String, Uuid, Uuid)>,
+) -> Result<StatusCode, MessageApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?).await.map_err(|_| MessageApiError::Unauthorized)?;
+    state.messages.delete(account.id, &slug, channel_id, message_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn list_channels(
@@ -1669,7 +1770,8 @@ mod tests {
         let identity = Arc::new(IdentityService::new(database.clone()));
         let profiles = Arc::new(ProfileService::new(database.clone()));
         let communities = Arc::new(CommunityService::new(database.clone()));
-        let channels = Arc::new(ChannelService::new(database));
+        let channels = Arc::new(ChannelService::new(database.clone()));
+        let messages = Arc::new(MessageService::new(database));
         let app = router(
             health,
             EventBus::default(),
@@ -1677,6 +1779,7 @@ mod tests {
             profiles,
             communities,
             channels,
+            messages,
         );
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/health/live");
