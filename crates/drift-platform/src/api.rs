@@ -372,7 +372,7 @@ mod tests {
         let health = Arc::new(HealthService::new("test-service", database.clone()));
         let identity = Arc::new(IdentityService::new(database));
         let app = router(health, EventBus::default(), identity);
-        let body = format!("{{\\"email\\":\\"{}\\"}}", "a".repeat(20 * 1024));
+        let body = format!(r#"{{"email":"{}"}}"#, "a".repeat(20 * 1024));
         let request = Request::builder()
             .method("POST")
             .uri("/api/v1/auth/login")
