@@ -5,7 +5,7 @@ use std::time::Instant;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Request, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -75,9 +75,7 @@ async fn liveness(State(state): State<ApiState>) -> Json<HealthResponse> {
     })
 }
 
-async fn readiness(
-    State(state): State<ApiState>,
-) -> (StatusCode, Json<HealthResponse>) {
+async fn readiness(State(state): State<ApiState>) -> (StatusCode, Json<HealthResponse>) {
     let ready = state.health.is_ready().await;
     let response = HealthResponse {
         status: if ready { "ok" } else { "unavailable" },
@@ -91,7 +89,6 @@ async fn readiness(
     };
     (status, Json(response))
 }
-
 
 #[derive(Debug, Deserialize)]
 struct RegisterRequest {
@@ -180,14 +177,14 @@ async fn login(
     State(state): State<ApiState>,
     Json(request): Json<LoginRequest>,
 ) -> Result<Json<AuthSession>, ApiError> {
-    let session = state.identity.login(&request.email, &request.password).await?;
+    let session = state
+        .identity
+        .login(&request.email, &request.password)
+        .await?;
     Ok(Json(session))
 }
 
-async fn logout(
-    State(state): State<ApiState>,
-    headers: HeaderMap,
-) -> Result<StatusCode, ApiError> {
+async fn logout(State(state): State<ApiState>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
     let token = bearer_token(&headers)?;
     state.identity.logout(token).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -210,11 +207,7 @@ async fn change_password(
     let account = state.identity.authenticate(token).await?;
     state
         .identity
-        .change_password(
-            account.id,
-            &request.current_password,
-            &request.new_password,
-        )
+        .change_password(account.id, &request.current_password, &request.new_password)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -253,9 +246,16 @@ async fn request_lifecycle(
     if let Ok(value) = HeaderValue::try_from(API_VERSION) {
         response.headers_mut().insert("x-drift-api-version", value);
     }
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));
-    response.headers_mut().insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response.headers_mut().insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    response
+        .headers_mut()
+        .insert("referrer-policy", HeaderValue::from_static("no-referrer"));
 
     let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     if let Err(error) = events.publish(
@@ -334,7 +334,9 @@ mod tests {
             "test-service",
             Arc::new(TestDatabase { ready: false }),
         ));
-        let identity = Arc::new(IdentityService::new(Arc::new(TestDatabase { ready: false })));
+        let identity = Arc::new(IdentityService::new(Arc::new(TestDatabase {
+            ready: false,
+        })));
         let app = router(health, EventBus::default(), identity);
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/health/ready");
@@ -361,7 +363,10 @@ mod tests {
         };
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(
-            response.headers().get(header::CACHE_CONTROL).and_then(|value| value.to_str().ok()),
+            response
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|value| value.to_str().ok()),
             Some("no-store")
         );
     }
@@ -389,5 +394,4 @@ mod tests {
         };
         assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
-
 }
