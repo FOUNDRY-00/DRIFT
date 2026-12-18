@@ -42,3 +42,13 @@ Phase 02 is not an authentication system, authorization engine, secrets manager,
 - Password changes revoke all active sessions; logout revokes the presented session.
 - Identity audit records must never contain passwords, bearer tokens, password hashes, or authorization headers.
 - Email verification, password recovery, MFA, and distributed registration/login throttling are not part of Phase 03. Public deployment must not occur until TLS termination, trusted-edge rate limiting, verification/recovery workflows, monitoring, and abuse response are in place.
+
+
+## Phase 04 user-data security boundary
+
+- Public profile projections never expose account email addresses, password hashes, session tokens, or session digests.
+- Profile visibility and presence visibility are evaluated server-side. A block in either direction hides the target profile and presence and prevents new relationship requests.
+- Relationship changes lock both account rows in ascending UUID order and persist state plus audit record transactionally.
+- Avatar references accept HTTPS only, reject URL credentials/fragments and local/private literal IPs, and are never fetched or proxied by DRIFT. Clients load the reference directly; this client-side network privacy tradeoff is documented until Phase 10's first-party media assets are available.
+- Presence is an expiring database lease, not a durable assertion of continuous online activity. Clients must refresh it; Phase 08 will provide realtime propagation.
+- Future endpoints must apply the same privacy and block policy before exposing user-associated information.

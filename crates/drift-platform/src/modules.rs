@@ -11,6 +11,7 @@ use crate::{
     health::HealthService,
     identity::IdentityService,
     persistence::DatabaseHandle,
+    profiles::ProfileService,
 };
 
 /// Errors produced by the platform module lifecycle.
@@ -244,6 +245,36 @@ impl PlatformModule for CoreModule {
                 reason: "database readiness check failed".into(),
             });
         }
+        Ok(())
+    }
+
+    async fn stop(&self, _context: &ModuleContext) -> Result<(), ModuleError> {
+        Ok(())
+    }
+}
+
+/// User module that publishes profile, relationship, privacy, and presence services.
+pub struct UsersModule;
+
+#[async_trait]
+impl PlatformModule for UsersModule {
+    fn name(&self) -> &'static str {
+        "users"
+    }
+
+    fn dependencies(&self) -> &'static [&'static str] {
+        &["identity"]
+    }
+
+    async fn register(&self, context: &ModuleContext) -> Result<(), ModuleError> {
+        let database = context.services.resolve::<DatabaseHandle>()?;
+        context
+            .services
+            .register(ProfileService::new(Arc::clone(&database.0)))?;
+        Ok(())
+    }
+
+    async fn start(&self, _context: &ModuleContext) -> Result<(), ModuleError> {
         Ok(())
     }
 

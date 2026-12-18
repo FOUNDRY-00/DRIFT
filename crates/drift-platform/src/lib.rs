@@ -7,6 +7,7 @@ pub mod health;
 pub mod identity;
 pub mod modules;
 pub mod persistence;
+pub mod profiles;
 pub mod shutdown;
 pub mod tasks;
 
@@ -25,7 +26,7 @@ use crate::{
     contracts::{ContractError, ModuleContext, ServiceRegistry},
     events::EventBus,
     health::HealthService,
-    modules::{CoreModule, IdentityModule, ModuleError, ModuleRegistry},
+    modules::{CoreModule, IdentityModule, ModuleError, ModuleRegistry, UsersModule},
     persistence::{Database, DatabaseError, DatabaseHandle, PgDatabase},
     shutdown::shutdown_signal,
     tasks::{TaskError, TaskSupervisor},
@@ -101,10 +102,12 @@ pub async fn run() -> Result<(), PlatformError> {
     let mut registry = ModuleRegistry::default();
     registry.register(Arc::new(CoreModule::new(config.service_name.clone())))?;
     registry.register(Arc::new(IdentityModule))?;
+    registry.register(Arc::new(UsersModule))?;
     let module_runtime = registry.start_all(context).await?;
     let health = services.resolve::<HealthService>()?;
     let identity = services.resolve::<crate::identity::IdentityService>()?;
-    let router = api::router(health, events, identity);
+    let profiles = services.resolve::<crate::profiles::ProfileService>()?;
+    let router = api::router(health, events, identity, profiles);
 
     tracing::info!(
         service = %config.service_name,

@@ -9,7 +9,8 @@ This repository is the canonical source for DRIFT platform code. Development pro
 - Phase 00 — Initial governance and architecture documents exist; governance review remains open.
 - Phase 01 — Foundation implementation is present. Acceptance remains open because a verified Cargo.lock and clean locked build are outstanding.
 - Phase 02 — Core platform runtime is merged to main; formatting, Clippy, workspace tests, and live PostgreSQL integration passed in CI.
-- Phase 03 — Accounts and authentication are implemented on branch phase-03/accounts-authentication. Formatting, Clippy, workspace tests, and live PostgreSQL identity lifecycle tests pass in CI; PR #2 is ready for review. Email verification, recovery, MFA, and trusted-edge rate limiting remain production gates.
+- Phase 03 — Accounts and authentication are merged to main. Formatting, Clippy, workspace tests, and live PostgreSQL identity lifecycle tests passed in CI. Email verification, recovery, MFA, and trusted-edge rate limiting remain production gates.
+- Phase 04 — Users and relationships are implemented on branch phase-04/users-relationships. Formatting, Clippy, workspace tests, and live PostgreSQL integration tests pass in CI; PR #3 is ready for review. Media uploads, realtime fan-out, and user discovery remain assigned to Phases 10, 08, and 12.
 
 ## Workspace layout
 
@@ -66,7 +67,7 @@ Responses include X-Request-Id and X-Drift-Api-Version headers. Account email ad
 
 ## Engineering documents
 
-See ARCHITECTURE.md, ROADMAP.md, SECURITY.md, DEPENDENCIES.md, CONTRIBUTING.md, LICENSE-DECISION.md, CHANGELOG.md, docs/adr, and docs/phases.
+See ARCHITECTURE.md, ROADMAP.md, SECURITY.md, DEPENDENCIES.md, CONTRIBUTING.md, LICENSE-DECISION.md, CHANGELOG.md, [API reference](docs/API.md), docs/adr, and docs/phases.
 
 
 ## Event delivery guarantees
