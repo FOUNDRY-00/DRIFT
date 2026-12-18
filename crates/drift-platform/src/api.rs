@@ -1223,8 +1223,8 @@ mod tests {
 
     #[tokio::test]
     async fn community_routes_require_a_bearer_session() {
-        let database = Arc::new(TestDatabase);
-        let health = Arc::new(HealthService::new(database.clone()));
+        let database = Arc::new(TestDatabase { ready: false });
+        let health = Arc::new(HealthService::new("test-service", database.clone()));
         let identity = Arc::new(IdentityService::new(database.clone()));
         let profiles = Arc::new(ProfileService::new(database.clone()));
         let communities = Arc::new(CommunityService::new(database));
