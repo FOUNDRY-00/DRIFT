@@ -1048,9 +1048,9 @@ async fn list_channels(State(state): State<ApiState>, headers: HeaderMap, Path(s
     let (categories, channels) = state.channels.list_channels(account.id, &slug).await?;
     Ok(Json(json!({"categories": categories, "channels": channels})))
 }
-async fn get_channel(State(state): State<ApiState>, headers: HeaderMap, Path((_slug, channel_id)): Path<(String, Uuid)>) -> Result<Json<Channel>, ChannelApiError> {
+async fn get_channel(State(state): State<ApiState>, headers: HeaderMap, Path((slug, channel_id)): Path<(String, Uuid)>) -> Result<Json<Channel>, ChannelApiError> {
     let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?).await.map_err(|_| ChannelApiError::Unauthorized)?;
-    Ok(Json(state.channels.get_channel(account.id, channel_id).await?))
+    Ok(Json(state.channels.get_channel(account.id, &slug, channel_id).await?))
 }
 async fn create_channel(State(state): State<ApiState>, headers: HeaderMap, Path(slug): Path<String>, Json(request): Json<CreateChannelRequest>) -> Result<(StatusCode, Json<Channel>), ChannelApiError> {
     let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?).await.map_err(|_| ChannelApiError::Unauthorized)?;
@@ -1375,6 +1375,24 @@ mod tests {
         let app = router(health, EventBus::default(), identity, profiles, communities, channels);
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/communities/mine");
+        let response = match app.oneshot(request).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn channel_routes_require_a_bearer_session() {
+        let database = Arc::new(TestDatabase { ready: false });
+        let health = Arc::new(HealthService::new("test-service", database.clone()));
+        let identity = Arc::new(IdentityService::new(database.clone()));
+        let profiles = Arc::new(ProfileService::new(database.clone()));
+        let communities = Arc::new(CommunityService::new(database.clone()));
+        let channels = Arc::new(ChannelService::new(database));
+        let app = router(health, EventBus::default(), identity, profiles, communities, channels);
+        let mut request = Request::new(Body::empty());
+        *request.uri_mut() = axum::http::Uri::from_static("/api/v1/communities/example/channels");
         let response = match app.oneshot(request).await {
             Ok(response) => response,
             Err(never) => match never {},
