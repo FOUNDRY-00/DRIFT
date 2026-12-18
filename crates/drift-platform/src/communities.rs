@@ -847,6 +847,29 @@ mod tests {
         let community = service.create(owner_id, "DRIFT Builders", "drift-builders", "Build together", CommunityVisibility::Public).await?;
         assert_eq!(community.member_count, 1);
         assert_eq!(service.get(member_id, "drift-builders").await?.id, community.id);
+        let profiles = crate::profiles::ProfileService::new(database.clone());
+        let blocked_invitation = service.invite(owner_id, "private-lab", &member_username).await?;
+        profiles.block_user(owner_id, &member_username).await?;
+        assert!(matches!(
+            service.respond_invitation(member_id, blocked_invitation.id, true).await,
+            Err(CommunityError::Conflict)
+        ));
+        profiles.unblock_user(owner_id, &member_username).await?;
+
+        let expiring_invitation = service.invite(owner_id, "private-lab", &member_username).await?;
+        let mut expire = database.begin().await?;
+        expire.execute(SqlStatement::new(
+            "UPDATE drift_community_invitations SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 minute' WHERE id = $1",
+            vec![SqlValue::Uuid(expiring_invitation.id)],
+        )?).await?;
+        expire.commit().await?;
+        assert!(matches!(
+            service.respond_invitation(member_id, expiring_invitation.id, true).await,
+            Err(CommunityError::Conflict)
+        ));
+        let replacement_invitation = service.invite(owner_id, "private-lab", &member_username).await?;
+        service.respond_invitation(member_id, replacement_invitation.id, false).await?;
+
         service.join(member_id, "drift-builders").await?;
         assert_eq!(service.members(owner_id, "drift-builders").await?.len(), 2);
         assert!(matches!(service.join(member_id, "drift-builders").await, Err(CommunityError::Conflict)));
