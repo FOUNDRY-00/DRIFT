@@ -112,3 +112,29 @@ CREATE TABLE drift_user_presence (
 
 CREATE INDEX drift_user_presence_expiry
     ON drift_user_presence (expires_at);
+
+CREATE TABLE drift_user_audit_events (
+    id UUID PRIMARY KEY,
+    actor_id UUID REFERENCES drift_accounts(id) ON DELETE SET NULL,
+    subject_id UUID REFERENCES drift_accounts(id) ON DELETE SET NULL,
+    action TEXT NOT NULL CHECK (action IN (
+        'user.profile.updated',
+        'user.privacy.updated',
+        'user.preferences.updated',
+        'relationship.requested',
+        'relationship.accepted',
+        'relationship.declined',
+        'relationship.removed',
+        'relationship.blocked',
+        'relationship.unblocked',
+        'user.presence.updated'
+    )),
+    metadata JSONB NOT NULL DEFAULT '{}'::JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX drift_user_audit_actor_created
+    ON drift_user_audit_events (actor_id, created_at DESC);
+
+CREATE INDEX drift_user_audit_subject_created
+    ON drift_user_audit_events (subject_id, created_at DESC);
