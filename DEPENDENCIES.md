@@ -21,6 +21,7 @@ Direct dependencies declared by the workspace:
 | tracing | Structured instrumentation API | MIT | Runtime instrumentation | Replace instrumentation facade |
 | tracing-subscriber | Subscriber, filtering, JSON formatting | MIT OR Apache-2.0 | Process logging backend | Replace subscriber implementation |
 | uuid | Request, event, and platform identifier generation | MIT OR Apache-2.0 | Identifier generation | Another standards-compliant UUID implementation |
+| url | Strict parsing and validation of HTTPS avatar references | MIT OR Apache-2.0 | Profile input validation; no server-side URL fetching | Another maintained URL parser behind the same validation rules |
 
 No external communication platform is a runtime dependency. The dependency list is a direct-dependency register, not a substitute for a transitive license or vulnerability report. Run cargo tree, cargo audit, and license review before production release. Re-evaluate dependency versions and licenses whenever the workspace changes.
 
