@@ -165,15 +165,18 @@ AS $$
 DECLARE
     admin_role UUID;
 BEGIN
-    IF NEW.role = 'admin' THEN
-        SELECT id INTO admin_role
-        FROM drift_community_roles
-        WHERE community_id = NEW.community_id AND lower(name) = 'administrators';
-        IF admin_role IS NOT NULL THEN
-            INSERT INTO drift_member_roles (community_id, account_id, role_id)
-            VALUES (NEW.community_id, NEW.account_id, admin_role)
-            ON CONFLICT DO NOTHING;
-        END IF;
+    SELECT id INTO admin_role
+    FROM drift_community_roles
+    WHERE community_id = NEW.community_id AND lower(name) = 'administrators';
+    IF admin_role IS NOT NULL AND NEW.role = 'admin' THEN
+        INSERT INTO drift_member_roles (community_id, account_id, role_id)
+        VALUES (NEW.community_id, NEW.account_id, admin_role)
+        ON CONFLICT DO NOTHING;
+    ELSIF admin_role IS NOT NULL THEN
+        DELETE FROM drift_member_roles
+        WHERE community_id = NEW.community_id
+          AND account_id = NEW.account_id
+          AND role_id = admin_role;
     END IF;
     RETURN NEW;
 END;
