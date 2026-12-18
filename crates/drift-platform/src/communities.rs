@@ -877,16 +877,12 @@ async fn expire_pending_invitations(
 ) -> Result<(), CommunityError> {
     let rows = if let Some(invitee_id) = invitee_id {
         tx.fetch_all_json(SqlStatement::new(
-            "UPDATE drift_community_invitations SET status = 'expired', responded_at = CURRENT_TIMESTAMP \\
-             WHERE community_id = $1 AND invitee_id = $2 AND status = 'pending' AND expires_at <= CURRENT_TIMESTAMP \
-             RETURNING jsonb_build_object('id', id)",
+            "UPDATE drift_community_invitations SET status = 'expired', responded_at = CURRENT_TIMESTAMP WHERE community_id = $1 AND invitee_id = $2 AND status = 'pending' AND expires_at <= CURRENT_TIMESTAMP RETURNING jsonb_build_object('id', id)",
             vec![SqlValue::Uuid(community_id), SqlValue::Uuid(invitee_id)],
         )?).await?
     } else {
         tx.fetch_all_json(SqlStatement::new(
-            "UPDATE drift_community_invitations SET status = 'expired', responded_at = CURRENT_TIMESTAMP \\
-             WHERE community_id = $1 AND status = 'pending' AND expires_at <= CURRENT_TIMESTAMP \
-             RETURNING jsonb_build_object('id', id)",
+            "UPDATE drift_community_invitations SET status = 'expired', responded_at = CURRENT_TIMESTAMP WHERE community_id = $1 AND status = 'pending' AND expires_at <= CURRENT_TIMESTAMP RETURNING jsonb_build_object('id', id)",
             vec![SqlValue::Uuid(community_id)],
         )?).await?
     };
@@ -915,16 +911,12 @@ async fn revoke_pending_invitations(
 ) -> Result<(), CommunityError> {
     let rows = if let Some(invitee_id) = invitee_id {
         tx.fetch_all_json(SqlStatement::new(
-            "UPDATE drift_community_invitations SET status = 'revoked', responded_at = CURRENT_TIMESTAMP \\
-             WHERE community_id = $1 AND invitee_id = $2 AND status = 'pending' \
-             RETURNING jsonb_build_object('id', id)",
+            "UPDATE drift_community_invitations SET status = 'revoked', responded_at = CURRENT_TIMESTAMP WHERE community_id = $1 AND invitee_id = $2 AND status = 'pending' RETURNING jsonb_build_object('id', id)",
             vec![SqlValue::Uuid(community_id), SqlValue::Uuid(invitee_id)],
         )?).await?
     } else {
         tx.fetch_all_json(SqlStatement::new(
-            "UPDATE drift_community_invitations SET status = 'revoked', responded_at = CURRENT_TIMESTAMP \\
-             WHERE community_id = $1 AND status = 'pending' \
-             RETURNING jsonb_build_object('id', id)",
+            "UPDATE drift_community_invitations SET status = 'revoked', responded_at = CURRENT_TIMESTAMP WHERE community_id = $1 AND status = 'pending' RETURNING jsonb_build_object('id', id)",
             vec![SqlValue::Uuid(community_id)],
         )?).await?
     };
