@@ -9,6 +9,7 @@ use tokio::time::timeout;
 use crate::{
     contracts::{ContractError, ModuleContext},
     health::HealthService,
+    identity::IdentityService,
     persistence::DatabaseHandle,
 };
 
@@ -243,6 +244,36 @@ impl PlatformModule for CoreModule {
                 reason: "database readiness check failed".into(),
             });
         }
+        Ok(())
+    }
+
+    async fn stop(&self, _context: &ModuleContext) -> Result<(), ModuleError> {
+        Ok(())
+    }
+}
+
+/// Identity module that publishes the account and authentication service.
+pub struct IdentityModule;
+
+#[async_trait]
+impl PlatformModule for IdentityModule {
+    fn name(&self) -> &'static str {
+        "identity"
+    }
+
+    fn dependencies(&self) -> &'static [&'static str] {
+        &["core-health"]
+    }
+
+    async fn register(&self, context: &ModuleContext) -> Result<(), ModuleError> {
+        let database = context.services.resolve::<DatabaseHandle>()?;
+        context
+            .services
+            .register(IdentityService::new(Arc::clone(&database.0)))?;
+        Ok(())
+    }
+
+    async fn start(&self, _context: &ModuleContext) -> Result<(), ModuleError> {
         Ok(())
     }
 

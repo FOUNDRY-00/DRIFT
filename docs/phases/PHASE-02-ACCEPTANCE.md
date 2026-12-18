@@ -42,7 +42,7 @@ Verified by GitHub Actions run 50110428554 on implementation commit 76c47e02a7e0
 - cargo test --workspace --all-features — passed.
 - cargo test -p drift-platform --all-features -- --ignored — passed against PostgreSQL 16.
 
-The implementation branch is CI-verified. The pull request remains open and unmerged; this report does not claim production deployment or acceptance of Phase 01.
+The Phase 02 implementation was merged to main after CI and live PostgreSQL verification. This report does not claim production deployment or acceptance of Phase 01.
 
 ## Operational contract
 

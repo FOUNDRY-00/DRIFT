@@ -8,12 +8,13 @@ This repository is the canonical source for DRIFT platform code. Development pro
 
 - Phase 00 — Initial governance and architecture documents exist; governance review remains open.
 - Phase 01 — Foundation implementation is present. Acceptance remains open because a verified Cargo.lock and clean locked build are outstanding.
-- Phase 02 — Core platform runtime implementation is on branch phase-02/core-platform-architecture. Formatting, Clippy, workspace tests, and live PostgreSQL integration all pass in CI; the pull request is open and unmerged.
+- Phase 02 — Core platform runtime is merged to main; formatting, Clippy, workspace tests, and live PostgreSQL integration passed in CI.
+- Phase 03 — Accounts and authentication are implemented on branch phase-03/accounts-authentication. Formatting, Clippy, workspace tests, and live PostgreSQL identity lifecycle tests pass in CI; PR #2 is ready for review. Email verification, recovery, MFA, and trusted-edge rate limiting remain production gates.
 
 ## Workspace layout
 
 - crates/drift-foundation — cross-cutting configuration, errors, identifiers, telemetry, and version metadata.
-- crates/drift-platform — application bootstrap, module lifecycle, API, events, persistence, health, and task supervision.
+- crates/drift-platform — application bootstrap, module lifecycle, API, events, persistence, health, task supervision, and account identity.
 - migrations — versioned PostgreSQL schema migrations embedded into the platform binary.
 - docs/adr — architecture decision records.
 - docs/phases — phase acceptance evidence.
@@ -49,12 +50,19 @@ The process applies embedded migrations before binding the HTTP listener. Config
 | DRIFT_SHUTDOWN_GRACE_SECS | 30 | Graceful shutdown budget, 1–300 seconds |
 | DRIFT_DATABASE_URL | Required by platform runtime | PostgreSQL connection string; never logged |
 
-## Initial HTTP endpoints
+## HTTP API
 
 - GET /api/v1/health/live — process liveness; does not depend on PostgreSQL.
 - GET /api/v1/health/ready — readiness; returns 503 when PostgreSQL is unavailable.
+- POST /api/v1/auth/register — create an account and issue a bearer session.
+- POST /api/v1/auth/login — authenticate credentials and issue a bearer session.
+- POST /api/v1/auth/logout — revoke the presented bearer session.
+- GET /api/v1/accounts/me — return the authenticated account.
+- POST /api/v1/accounts/me/password — change the password and revoke all sessions.
 
-Responses include X-Request-Id and X-Drift-Api-Version headers. API versioning and request lifecycle instrumentation are implemented before domain endpoints are introduced.
+Send protected requests with Authorization: Bearer <token>. Tokens are opaque, random, and shown only at session creation; the database stores only their SHA-256 digests. Sessions expire after seven days. Passwords use Argon2id and must contain 15–128 UTF-8 bytes. API JSON bodies are capped at 16 KiB and responses are marked no-store.
+
+Responses include X-Request-Id and X-Drift-Api-Version headers. Account email addresses are not verified in this phase; the account response exposes email_verified=false until a later verification workflow completes. Public deployment requires TLS termination and trusted-edge throttling for registration and login.
 
 ## Engineering documents
 

@@ -6,8 +6,8 @@ This file tracks repository execution status. The master build directive remains
 |---|---|---|
 | 00 | Governance and architecture | Initial repository documents established; review open |
 | 01 | Workspace, configuration, logging, errors, shared types, versioning, dependencies, CI, formatting, static analysis, tests | Implementation committed; acceptance open pending verified lockfile and clean locked build |
-| 02 | Bootstrap, module registration, internal contracts, API and event lifecycles, persistence and transactions, tasks, health, shutdown | Implementation CI-verified; PR open and unmerged; production hardening follow-ups documented |
-| 03 | Accounts and authentication | Not started |
+| 02 | Bootstrap, module registration, internal contracts, API and event lifecycles, persistence and transactions, tasks, health, shutdown | Merged to main; CI and live PostgreSQL integration verified |
+| 03 | Accounts and authentication | Implementation CI-verified; PR #2 ready for review; public-deployment hardening gates remain open |
 | 04–20 | Platform capabilities, clients, infrastructure, security, and release | Not started |
 
 ## Phase 01 completion gate
@@ -16,4 +16,4 @@ Phase 01 remains open until the dependency checksum discrepancy is resolved from
 
 ## Phase 02 completion gate
 
-Phase 02 remains open until formatting, Clippy, workspace tests, PostgreSQL migration and transaction integration tests, startup/shutdown behavior, and the acceptance report all pass in CI.
+Phase 02's implementation and CI/PostgreSQL verification gate passed before merge to main. Additional production hardening remains tracked in its acceptance report.

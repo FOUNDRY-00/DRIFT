@@ -4,6 +4,11 @@ Direct dependencies declared by the workspace:
 
 | Dependency | Purpose | License | Operational impact | Replacement strategy |
 |---|---|---|---|---|
+| argon2 | Argon2id password hashing and verification | MIT OR Apache-2.0 | CPU and memory cost per credential operation | Replaced only after password-hash migration and security review |
+| base64 | URL-safe encoding of opaque session tokens | MIT OR Apache-2.0 | Token transport encoding | Another URL-safe encoding implementation |
+| email_address | Email syntax validation | MIT OR Apache-2.0 | Registration input validation | Replace with another maintained RFC-aware parser |
+| rand_core | Operating-system-backed cryptographic randomness for salts and tokens | MIT OR Apache-2.0 | Secure entropy availability | Operating-system CSPRNG via an audited crate |
+| sha2 | SHA-256 digest of high-entropy opaque session tokens | MIT OR Apache-2.0 | Token lookup digest | Another audited cryptographic digest |
 | async-trait | Async object-safe module and persistence contracts | MIT OR Apache-2.0 | Compile-time abstraction | Native async trait where object-safety constraints permit |
 | axum | Versioned HTTP routing and request handling | MIT | HTTP server runtime | Replace the HTTP adapter while preserving route contracts |
 | serde | Typed event and API serialization | MIT OR Apache-2.0 | Serialization at API/event boundaries | Another standards-based serialization layer |
