@@ -13,6 +13,7 @@ use crate::{
     health::HealthService,
     identity::IdentityService,
     messaging::MessageService,
+    notifications::NotificationService,
     persistence::DatabaseHandle,
     profiles::ProfileService,
 };
