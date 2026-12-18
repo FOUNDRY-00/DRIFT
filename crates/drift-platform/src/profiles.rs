@@ -225,7 +225,7 @@ impl ProfileService {
                 SqlValue::Uuid(account_id),
             ],
         )?).await.map_err(map_database_error)?;
-        record_audit(&mut *tx, account_id, Some(account_id), "user.profile.updated", json!({})).await?;
+        record_audit(&mut *tx, account_id, account_id, "user.profile.updated", json!({})).await?;
         let value = tx.fetch_optional_json(SqlStatement::new(
             "SELECT jsonb_build_object(\
                 'account_id', p.account_id, 'username', p.username, \
@@ -408,7 +408,7 @@ impl ProfileService {
                      WHERE requester_id = $1 AND recipient_id = $2 AND status = 'pending'",
                     vec![SqlValue::Uuid(target), SqlValue::Uuid(account_id)],
                 )?).await?;
-                record_audit(&mut *tx, account_id, Some(target), "relationship.accepted", json!({ "mutual_request": true })).await?;
+                record_audit(&mut *tx, account_id, target, "relationship.accepted", json!({ "mutual_request": true })).await?;
                 tx.commit().await?;
                 return Ok(());
             }
@@ -461,7 +461,7 @@ impl ProfileService {
         record_audit(
             &mut *tx,
             account_id,
-            Some(requester),
+            requester,
             if accept { "relationship.accepted" } else { "relationship.declined" },
             json!({}),
         ).await?;
@@ -746,7 +746,7 @@ async fn ensure_not_blocked(
 async fn record_audit(
     tx: &mut dyn DatabaseTransaction,
     actor: Uuid,
-    subject: Option<Uuid>,
+    subject: Uuid,
     action: &str,
     metadata: Value,
 ) -> Result<(), ProfileError> {
@@ -756,7 +756,7 @@ async fn record_audit(
         vec![
             SqlValue::Uuid(Uuid::new_v4()),
             SqlValue::Uuid(actor),
-            SqlValue::Text(subject.map(|id| id.to_string()).unwrap_or_default()),
+            SqlValue::Uuid(subject),
             SqlValue::Text(action.to_owned()),
             SqlValue::Json(metadata),
         ],
