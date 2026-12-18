@@ -19,8 +19,8 @@ use crate::{
     health::HealthService,
     identity::{Account, AuthSession, IdentityError, IdentityService},
     profiles::{
-        ContactRequestPolicy, Presence, ProfileError, ProfileService, ProfileVisibility,
-        PrivacySettings, RelationshipLists, UserPreferences, UserProfile,
+        ContactRequestPolicy, Presence, PrivacySettings, ProfileError, ProfileService,
+        ProfileVisibility, RelationshipLists, UserPreferences, UserProfile,
     },
 };
 
@@ -68,21 +68,52 @@ pub fn router(
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/accounts/me", get(current_account))
         .route("/api/v1/accounts/me/password", post(change_password))
-        .route("/api/v1/users/me/profile", get(my_profile).put(update_profile))
+        .route(
+            "/api/v1/users/me/profile",
+            get(my_profile).put(update_profile),
+        )
         .route("/api/v1/users/{username}", get(public_profile))
-        .route("/api/v1/users/me/privacy", get(get_privacy).put(update_privacy))
-        .route("/api/v1/users/me/preferences", get(get_preferences).put(update_preferences))
-        .route("/api/v1/users/me/presence", axum::routing::put(update_presence))
+        .route(
+            "/api/v1/users/me/privacy",
+            get(get_privacy).put(update_privacy),
+        )
+        .route(
+            "/api/v1/users/me/preferences",
+            get(get_preferences).put(update_preferences),
+        )
+        .route(
+            "/api/v1/users/me/presence",
+            axum::routing::put(update_presence),
+        )
         .route("/api/v1/users/{username}/presence", get(get_presence))
         .route("/api/v1/relationships", get(get_relationships))
         .route("/api/v1/relationships/requests", post(send_contact_request))
-        .route("/api/v1/relationships/requests/{username}/accept", post(accept_contact_request))
-        .route("/api/v1/relationships/requests/{username}/decline", post(decline_contact_request))
-        .route("/api/v1/relationships/requests/{username}", axum::routing::delete(cancel_contact_request))
-        .route("/api/v1/relationships/friends/{username}", axum::routing::delete(remove_friend))
+        .route(
+            "/api/v1/relationships/requests/{username}/accept",
+            post(accept_contact_request),
+        )
+        .route(
+            "/api/v1/relationships/requests/{username}/decline",
+            post(decline_contact_request),
+        )
+        .route(
+            "/api/v1/relationships/requests/{username}",
+            axum::routing::delete(cancel_contact_request),
+        )
+        .route(
+            "/api/v1/relationships/friends/{username}",
+            axum::routing::delete(remove_friend),
+        )
         .route("/api/v1/relationships/blocks", get(list_blocked_users))
-        .route("/api/v1/relationships/blocks/{username}", axum::routing::put(block_user).delete(unblock_user))
-        .with_state(ApiState { health, identity, profiles })
+        .route(
+            "/api/v1/relationships/blocks/{username}",
+            axum::routing::put(block_user).delete(unblock_user),
+        )
+        .with_state(ApiState {
+            health,
+            identity,
+            profiles,
+        })
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(events, request_lifecycle))
 }
@@ -128,7 +159,6 @@ struct ChangePasswordRequest {
     current_password: String,
     new_password: String,
 }
-
 
 #[derive(Debug, Deserialize)]
 struct UpdateProfileRequest {
@@ -179,17 +209,44 @@ impl From<ProfileError> for ProfileApiError {
 impl IntoResponse for ProfileApiError {
     fn into_response(self) -> Response {
         let (status, code, message) = match self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "invalid_session", "session is invalid or expired"),
-            Self::Profile(ProfileError::InvalidInput(message)) => (StatusCode::BAD_REQUEST, "invalid_request", message),
-            Self::Profile(ProfileError::NotFound) => (StatusCode::NOT_FOUND, "not_found", "user or relationship was not found"),
-            Self::Profile(ProfileError::UsernameUnavailable) => (StatusCode::CONFLICT, "username_unavailable", "username is unavailable"),
-            Self::Profile(ProfileError::Conflict) => (StatusCode::CONFLICT, "relationship_conflict", "the requested relationship operation is not permitted"),
-            Self::Profile(ProfileError::Database(_)) | Self::Profile(ProfileError::InvalidStoredData) => {
+            Self::Unauthorized => (
+                StatusCode::UNAUTHORIZED,
+                "invalid_session",
+                "session is invalid or expired",
+            ),
+            Self::Profile(ProfileError::InvalidInput(message)) => {
+                (StatusCode::BAD_REQUEST, "invalid_request", message)
+            }
+            Self::Profile(ProfileError::NotFound) => (
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "user or relationship was not found",
+            ),
+            Self::Profile(ProfileError::UsernameUnavailable) => (
+                StatusCode::CONFLICT,
+                "username_unavailable",
+                "username is unavailable",
+            ),
+            Self::Profile(ProfileError::Conflict) => (
+                StatusCode::CONFLICT,
+                "relationship_conflict",
+                "the requested relationship operation is not permitted",
+            ),
+            Self::Profile(ProfileError::Database(_))
+            | Self::Profile(ProfileError::InvalidStoredData) => {
                 tracing::error!("user profile operation failed internally");
-                (StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "the request could not be completed")
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal_error",
+                    "the request could not be completed",
+                )
             }
         };
-        (status, Json(json!({ "error": { "code": code, "message": message } }))).into_response()
+        (
+            status,
+            Json(json!({ "error": { "code": code, "message": message } })),
+        )
+            .into_response()
     }
 }
 
@@ -197,9 +254,17 @@ async fn my_profile(
     State(state): State<ApiState>,
     headers: HeaderMap,
 ) -> Result<Json<UserProfile>, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
-    state.profiles.my_profile(account.id).await.map(Json).map_err(Into::into)
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
+    state
+        .profiles
+        .my_profile(account.id)
+        .await
+        .map(Json)
+        .map_err(Into::into)
 }
 
 async fn update_profile(
@@ -207,15 +272,23 @@ async fn update_profile(
     headers: HeaderMap,
     Json(request): Json<UpdateProfileRequest>,
 ) -> Result<Json<UserProfile>, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
-    state.profiles.update_profile(
-        account.id,
-        &request.username,
-        &request.display_name,
-        &request.bio,
-        request.avatar_url.as_deref(),
-    ).await.map(Json).map_err(Into::into)
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
+    state
+        .profiles
+        .update_profile(
+            account.id,
+            &request.username,
+            &request.display_name,
+            &request.bio,
+            request.avatar_url.as_deref(),
+        )
+        .await
+        .map(Json)
+        .map_err(Into::into)
 }
 
 async fn public_profile(
@@ -223,18 +296,34 @@ async fn public_profile(
     headers: HeaderMap,
     Path(username): Path<String>,
 ) -> Result<Json<UserProfile>, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
-    state.profiles.public_profile(account.id, &username).await.map(Json).map_err(Into::into)
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
+    state
+        .profiles
+        .public_profile(account.id, &username)
+        .await
+        .map(Json)
+        .map_err(Into::into)
 }
 
 async fn get_privacy(
     State(state): State<ApiState>,
     headers: HeaderMap,
 ) -> Result<Json<PrivacySettings>, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
-    state.profiles.privacy(account.id).await.map(Json).map_err(Into::into)
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
+    state
+        .profiles
+        .privacy(account.id)
+        .await
+        .map(Json)
+        .map_err(Into::into)
 }
 
 async fn update_privacy(
@@ -242,24 +331,40 @@ async fn update_privacy(
     headers: HeaderMap,
     Json(request): Json<UpdatePrivacyRequest>,
 ) -> Result<Json<PrivacySettings>, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
     let settings = PrivacySettings {
         profile_visibility: request.profile_visibility,
         contact_request_policy: request.contact_request_policy,
         show_online_status: request.show_online_status,
         show_activity_status: request.show_activity_status,
     };
-    state.profiles.update_privacy(account.id, settings).await.map(Json).map_err(Into::into)
+    state
+        .profiles
+        .update_privacy(account.id, settings)
+        .await
+        .map(Json)
+        .map_err(Into::into)
 }
 
 async fn get_preferences(
     State(state): State<ApiState>,
     headers: HeaderMap,
 ) -> Result<Json<UserPreferences>, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
-    state.profiles.preferences(account.id).await.map(Json).map_err(Into::into)
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
+    state
+        .profiles
+        .preferences(account.id)
+        .await
+        .map(Json)
+        .map_err(Into::into)
 }
 
 async fn update_preferences(
@@ -267,24 +372,40 @@ async fn update_preferences(
     headers: HeaderMap,
     Json(request): Json<UpdatePreferencesRequest>,
 ) -> Result<Json<UserPreferences>, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
     let preferences = UserPreferences {
         locale: request.locale,
         theme: request.theme,
         reduce_motion: request.reduce_motion,
         compact_mode: request.compact_mode,
     };
-    state.profiles.update_preferences(account.id, preferences).await.map(Json).map_err(Into::into)
+    state
+        .profiles
+        .update_preferences(account.id, preferences)
+        .await
+        .map(Json)
+        .map_err(Into::into)
 }
 
 async fn get_relationships(
     State(state): State<ApiState>,
     headers: HeaderMap,
 ) -> Result<Json<RelationshipLists>, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
-    state.profiles.relationships(account.id).await.map(Json).map_err(Into::into)
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
+    state
+        .profiles
+        .relationships(account.id)
+        .await
+        .map(Json)
+        .map_err(Into::into)
 }
 
 async fn send_contact_request(
@@ -292,9 +413,15 @@ async fn send_contact_request(
     headers: HeaderMap,
     Json(request): Json<ContactRequestBody>,
 ) -> Result<StatusCode, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
-    state.profiles.send_request(account.id, &request.username).await?;
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
+    state
+        .profiles
+        .send_request(account.id, &request.username)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -303,9 +430,15 @@ async fn accept_contact_request(
     headers: HeaderMap,
     Path(username): Path<String>,
 ) -> Result<StatusCode, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
-    state.profiles.respond_request(account.id, &username, true).await?;
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
+    state
+        .profiles
+        .respond_request(account.id, &username, true)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -314,9 +447,15 @@ async fn decline_contact_request(
     headers: HeaderMap,
     Path(username): Path<String>,
 ) -> Result<StatusCode, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
-    state.profiles.respond_request(account.id, &username, false).await?;
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
+    state
+        .profiles
+        .respond_request(account.id, &username, false)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -325,8 +464,11 @@ async fn cancel_contact_request(
     headers: HeaderMap,
     Path(username): Path<String>,
 ) -> Result<StatusCode, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
     state.profiles.cancel_request(account.id, &username).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -336,8 +478,11 @@ async fn remove_friend(
     headers: HeaderMap,
     Path(username): Path<String>,
 ) -> Result<StatusCode, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
     state.profiles.remove_friend(account.id, &username).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -346,9 +491,17 @@ async fn list_blocked_users(
     State(state): State<ApiState>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<crate::profiles::RelationshipUser>>, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
-    state.profiles.blocked_users(account.id).await.map(Json).map_err(Into::into)
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
+    state
+        .profiles
+        .blocked_users(account.id)
+        .await
+        .map(Json)
+        .map_err(Into::into)
 }
 
 async fn block_user(
@@ -356,8 +509,11 @@ async fn block_user(
     headers: HeaderMap,
     Path(username): Path<String>,
 ) -> Result<StatusCode, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
     state.profiles.block_user(account.id, &username).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -367,8 +523,11 @@ async fn unblock_user(
     headers: HeaderMap,
     Path(username): Path<String>,
 ) -> Result<StatusCode, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
     state.profiles.unblock_user(account.id, &username).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -378,9 +537,17 @@ async fn update_presence(
     headers: HeaderMap,
     Json(request): Json<PresenceRequest>,
 ) -> Result<Json<Presence>, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
-    state.profiles.set_presence(account.id, &request.state, request.activity.as_deref()).await.map(Json).map_err(Into::into)
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
+    state
+        .profiles
+        .set_presence(account.id, &request.state, request.activity.as_deref())
+        .await
+        .map(Json)
+        .map_err(Into::into)
 }
 
 async fn get_presence(
@@ -388,9 +555,17 @@ async fn get_presence(
     headers: HeaderMap,
     Path(username): Path<String>,
 ) -> Result<Json<Presence>, ProfileApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
-        .await.map_err(|_| ProfileApiError::Unauthorized)?;
-    state.profiles.presence(account.id, &username).await.map(Json).map_err(Into::into)
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ProfileApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ProfileApiError::Unauthorized)?;
+    state
+        .profiles
+        .presence(account.id, &username)
+        .await
+        .map(Json)
+        .map_err(Into::into)
 }
 
 struct ApiError(IdentityError);
