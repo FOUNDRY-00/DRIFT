@@ -184,7 +184,7 @@ impl IntoResponse for ProfileApiError {
             Self::Profile(ProfileError::NotFound) => (StatusCode::NOT_FOUND, "not_found", "user or relationship was not found"),
             Self::Profile(ProfileError::UsernameUnavailable) => (StatusCode::CONFLICT, "username_unavailable", "username is unavailable"),
             Self::Profile(ProfileError::Conflict) => (StatusCode::CONFLICT, "relationship_conflict", "the requested relationship operation is not permitted"),
-            Self::Profile(ProfileError::Database(_)) => {
+            Self::Profile(ProfileError::Database(_)) | Self::Profile(ProfileError::InvalidStoredData) => {
                 tracing::error!("user profile operation failed internally");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "the request could not be completed")
             }
