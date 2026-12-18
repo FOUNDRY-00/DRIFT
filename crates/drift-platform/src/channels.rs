@@ -1274,7 +1274,7 @@ fn effective_channel_permission(kind: &str, effective: i64, permission: Permissi
     if permission == Permission::ViewChannel && manages_channels {
         return true;
     }
-    if effective & VIEW_CHANNEL == 0 {
+    if effective & VIEW_CHANNEL == 0 && !manages_channels {
         return false;
     }
     match (kind, permission) {
