@@ -1010,6 +1010,11 @@ async fn record_audit(
     Ok(())
 }
 
+const RESERVED_USERNAMES: &[&str] = &[
+    "admin", "administrator", "api", "drift", "help", "moderator", "root", "security",
+    "support", "system",
+];
+
 fn validate_username(input: &str) -> Result<String, ProfileError> {
     let value = input.trim().to_ascii_lowercase();
     let bytes = value.as_bytes();
@@ -1022,6 +1027,9 @@ fn validate_username(input: &str) -> Result<String, ProfileError> {
         return Err(ProfileError::InvalidInput(
             "username must be 3-32 lowercase letters, digits, or underscores and start with a letter or digit",
         ));
+    }
+    if RESERVED_USERNAMES.contains(&value.as_str()) {
+        return Err(ProfileError::InvalidInput("username is reserved"));
     }
     Ok(value)
 }
@@ -1190,6 +1198,7 @@ mod tests {
         assert!(validate_username("ab").is_err());
         assert!(validate_username("_drift").is_err());
         assert!(validate_username("drift-user").is_err());
+        assert!(validate_username("admin").is_err());
         assert!(validate_username(&"a".repeat(33)).is_err());
     }
 
