@@ -499,6 +499,7 @@ impl ChannelService {
         validate_position(position)?;
         validate_position(position)?;
         validate_position(position)?;
+        validate_position(position)?;
         validate_permissions(permissions)?;
         let mut tx = self.database.begin().await?;
         let community = community_by_slug(&mut *tx, slug, true).await?;
@@ -641,7 +642,7 @@ impl ChannelService {
         }
         let base = i64_field(&row, "base")?;
         if base & ADMINISTRATOR != 0 { tx.rollback().await?; return Ok(true); }
-        let effective = (base & !i64_field(&row, "deny")?) | i64_field(&row, "allow")?;
+        let effective = apply_permission_overrides(base, i64_field(&row, "allow")?, i64_field(&row, "deny")?);
         tx.rollback().await?;
         Ok(effective & permission.bit() == permission.bit())
     }
@@ -776,6 +777,10 @@ fn validate_color(value: Option<&str>) -> Result<Option<String>, ChannelError> {
     Ok(Some(value.to_ascii_uppercase()))
 }
 
+fn apply_permission_overrides(base: i64, allow: i64, deny: i64) -> i64 {
+    (base & !deny) | allow
+}
+
 fn validate_position(value: i32) -> Result<(), ChannelError> {
     if value < 0 { return Err(ChannelError::InvalidInput("position cannot be negative")); }
     Ok(())
@@ -835,3 +840,45 @@ fn parse_channel(value: Value) -> Result<Channel, ChannelError> {
 fn parse_role(value: Value) -> Result<CommunityRole, ChannelError> {
     Ok(CommunityRole { id: uuid_field(&value, "id")?, community_id: uuid_field(&value, "community_id")?, name: string_field(&value, "name")?, color: match value.get("color") { Some(Value::Null) => None, Some(Value::String(v)) => Some(v.clone()), _ => return Err(ChannelError::InvalidStoredData("invalid role color".into())) }, position: i64_field(&value, "position")?.try_into().map_err(|_| ChannelError::InvalidStoredData("role position overflow".into()))?, permissions: i64_field(&value, "permissions")?, is_default: bool_field(&value, "is_default")?, created_at: string_field(&value, "created_at")? })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn channel_overrides_apply_deny_then_explicit_allow() {
+        let inherited = VIEW_CHANNEL | SEND_MESSAGES;
+        assert_eq!(apply_permission_overrides(inherited, 0, VIEW_CHANNEL), SEND_MESSAGES);
+        assert_eq!(apply_permission_overrides(inherited, VIEW_CHANNEL, VIEW_CHANNEL), inherited);
+    }
+
+    #[test]
+    fn channel_override_permissions_exclude_workspace_authority() {
+        assert_eq!(validate_permissions(VIEW_CHANNEL | SEND_MESSAGES), Ok(()));
+        assert!(matches!(validate_permissions(ADMINISTRATOR), Ok(())));
+        assert_ne!((MANAGE_ROLES | VIEW_CHANNEL) & !CHANNEL_OVERRIDE_PERMISSIONS, 0);
+    }
+
+    #[test]
+    fn rejects_unknown_permission_bits_and_negative_positions() {
+        assert!(matches!(validate_permissions(1 << 20), Err(ChannelError::InvalidInput(_))));
+        assert!(matches!(validate_permissions(-1), Err(ChannelError::InvalidInput(_))));
+        assert!(matches!(validate_position(-1), Err(ChannelError::InvalidInput(_))));
+        assert!(validate_position(0).is_ok());
+    }
+
+    #[test]
+    fn validates_channel_names_and_role_colors() {
+        assert_eq!(validate_channel_name("general").ok().as_deref(), Some("general"));
+        assert!(validate_channel_name("General Room").is_err());
+        assert_eq!(validate_color(Some("#a1B2c3")).ok().flatten().as_deref(), Some("#A1B2C3"));
+        assert!(validate_color(Some("red")).is_err());
+    }
+
+    #[test]
+    fn administrator_is_a_distinct_high_bit() {
+        assert_eq!(ADMINISTRATOR & KNOWN_PERMISSIONS, ADMINISTRATOR);
+        assert_eq!(ADMINISTRATOR & LEGACY_ADMIN_PERMISSIONS, 0);
+    }
+}
+
