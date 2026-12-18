@@ -419,6 +419,7 @@ impl ChannelService {
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_CHANNELS)
             .await?;
+        ensure_capacity(&mut *tx, "drift_channel_categories", community.id, 100).await?;
         let row = tx.fetch_optional_json(SqlStatement::new(
             "INSERT INTO drift_channel_categories (id, community_id, name, position) VALUES ($1, $2, $3, $4::INTEGER) RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'name', name, 'position', position, 'created_at', created_at::TEXT)",
             vec![SqlValue::Uuid(Uuid::new_v4()), SqlValue::Uuid(community.id), SqlValue::Text(name), SqlValue::I64(i64::from(position))],
@@ -521,6 +522,7 @@ impl ChannelService {
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_CHANNELS)
             .await?;
+        ensure_capacity(&mut *tx, "drift_channels", community.id, 500).await?;
         if let Some(category_id) = category_id {
             let exists = tx.fetch_optional_json(SqlStatement::new(
                 "SELECT jsonb_build_object('id', id) FROM drift_channel_categories WHERE id = $1 AND community_id = $2",
@@ -714,6 +716,7 @@ impl ChannelService {
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_ROLES)
             .await?;
+        ensure_capacity(&mut *tx, "drift_community_roles", community.id, 50).await?;
         self.validate_role_grant(&mut *tx, community.id, actor_id, position, permissions)
             .await?;
         let row = tx.fetch_optional_json(SqlStatement::new("INSERT INTO drift_community_roles (id, community_id, name, color, position, permissions) VALUES ($1, $2, $3, NULLIF($4, ''), $5::INTEGER, $6) RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'name', name, 'color', color, 'position', position, 'permissions', permissions, 'is_default', is_default, 'created_at', created_at::TEXT)", vec![SqlValue::Uuid(Uuid::new_v4()), SqlValue::Uuid(community.id), SqlValue::Text(name), color.map_or(SqlValue::Text(String::new()), SqlValue::Text), SqlValue::I64(i64::from(position)), SqlValue::I64(permissions)])?).await.map_err(map_conflict)?.ok_or_else(|| ChannelError::InvalidStoredData("role insert returned no row".into()))?;
@@ -1206,6 +1209,30 @@ fn require_active(community: &CommunityRow) -> Result<(), ChannelError> {
     } else {
         Err(ChannelError::Conflict)
     }
+}
+
+async fn ensure_capacity(
+    tx: &mut dyn DatabaseTransaction,
+    table: &'static str,
+    community_id: Uuid,
+    limit: i64,
+) -> Result<(), ChannelError> {
+    let active_filter = if table == "drift_channels" {
+        " AND archived = FALSE"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "SELECT jsonb_build_object('count', count(*)) FROM {table} WHERE community_id = $1{active_filter}"
+    );
+    let row = tx
+        .fetch_optional_json(SqlStatement::new(sql, vec![SqlValue::Uuid(community_id)])?)
+        .await?
+        .ok_or_else(|| ChannelError::InvalidStoredData("resource count query returned no row".into()))?;
+    if i64_field(&row, "count")? >= limit {
+        return Err(ChannelError::Conflict);
+    }
+    Ok(())
 }
 
 async fn record_audit(
