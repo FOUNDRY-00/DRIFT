@@ -218,9 +218,7 @@ impl IdentityService {
 
         let Some(stored) = stored else {
             let dummy = dummy_password_hash()?.to_owned();
-            let _ = self
-                .verify_password(password.to_owned(), dummy)
-                .await?;
+            let _ = self.verify_password(password.to_owned(), dummy).await?;
             return Err(IdentityError::InvalidCredentials);
         };
 
@@ -271,7 +269,10 @@ impl IdentityService {
             )?)
             .await?;
         transaction.rollback().await?;
-        account.map(parse_account).transpose()?.ok_or(IdentityError::InvalidSession)
+        account
+            .map(parse_account)
+            .transpose()?
+            .ok_or(IdentityError::InvalidSession)
     }
 
     /// Revoke one bearer session. Repeating revocation is reported as invalid.
@@ -406,14 +407,18 @@ fn validate_display_name(display_name: &str) -> Result<String, IdentityError> {
     let display_name = display_name.trim();
     let length = display_name.chars().count();
     if !(1..=80).contains(&length) || display_name.chars().any(char::is_control) {
-        return Err(IdentityError::InvalidInput("display name must contain 1 to 80 visible characters"));
+        return Err(IdentityError::InvalidInput(
+            "display name must contain 1 to 80 visible characters",
+        ));
     }
     Ok(display_name.to_owned())
 }
 
 fn validate_password(password: &str) -> Result<(), IdentityError> {
     if !(MIN_PASSWORD_BYTES..=MAX_PASSWORD_BYTES).contains(&password.len()) {
-        return Err(IdentityError::InvalidInput("password must contain 15 to 128 UTF-8 bytes"));
+        return Err(IdentityError::InvalidInput(
+            "password must contain 15 to 128 UTF-8 bytes",
+        ));
     }
     Ok(())
 }
@@ -426,13 +431,8 @@ fn validate_password_length_for_login(password: &str) -> Result<(), IdentityErro
 }
 
 fn argon2id() -> Result<Argon2<'static>, IdentityError> {
-    let params = Params::new(
-        ARGON_MEMORY_KIB,
-        ARGON_ITERATIONS,
-        ARGON_LANES,
-        Some(32),
-    )
-    .map_err(|_| IdentityError::PasswordProcessing)?;
+    let params = Params::new(ARGON_MEMORY_KIB, ARGON_ITERATIONS, ARGON_LANES, Some(32))
+        .map_err(|_| IdentityError::PasswordProcessing)?;
     Ok(Argon2::new(Algorithm::Argon2id, Version::V0x13, params))
 }
 
@@ -576,7 +576,10 @@ mod tests {
 
     #[test]
     fn validates_display_names_and_password_policy() {
-        assert_eq!(validate_display_name("  Drift User  ").ok(), Some("Drift User".to_owned()));
+        assert_eq!(
+            validate_display_name("  Drift User  ").ok(),
+            Some("Drift User".to_owned())
+        );
         assert!(validate_display_name(" ").is_err());
         assert!(validate_display_name("invalid\nname").is_err());
         assert!(validate_password("short-password").is_err());
@@ -596,7 +599,10 @@ mod tests {
                 verify_password_sync(b"correct horse battery staple", &first).ok(),
                 Some(true)
             );
-            assert_eq!(verify_password_sync(b"wrong password", &first).ok(), Some(false));
+            assert_eq!(
+                verify_password_sync(b"wrong password", &first).ok(),
+                Some(false)
+            );
         }
     }
 
@@ -612,8 +618,8 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "requires PostgreSQL; CI runs this against its PostgreSQL service"]
-    async fn account_registration_login_password_change_and_revocation_are_real(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    async fn account_registration_login_password_change_and_revocation_are_real()
+    -> Result<(), Box<dyn std::error::Error>> {
         let database_url = std::env::var("DRIFT_TEST_DATABASE_URL")?;
         let database = Arc::new(crate::persistence::PgDatabase::connect(&database_url).await?);
         let service = IdentityService::new(database.clone());
@@ -623,22 +629,42 @@ mod tests {
             .register(&email, "Phase Three Test", initial_password)
             .await?;
         let account_id = registered.account.id;
-        assert_eq!(service.authenticate(&registered.access_token).await?, registered.account);
+        assert_eq!(
+            service.authenticate(&registered.access_token).await?,
+            registered.account
+        );
 
         let logged_in = service.login(&email, initial_password).await?;
         assert_eq!(logged_in.account.id, account_id);
         assert!(service.login(&email, "incorrect-password").await.is_err());
-        assert!(service.login("missing@example.test", initial_password).await.is_err());
+        assert!(
+            service
+                .login("missing@example.test", initial_password)
+                .await
+                .is_err()
+        );
 
         service
             .change_password(account_id, initial_password, "replacement-password-is-long")
             .await?;
-        assert!(service.authenticate(&registered.access_token).await.is_err());
+        assert!(
+            service
+                .authenticate(&registered.access_token)
+                .await
+                .is_err()
+        );
         assert!(service.authenticate(&logged_in.access_token).await.is_err());
 
-        let replacement = service.login(&email, "replacement-password-is-long").await?;
+        let replacement = service
+            .login(&email, "replacement-password-is-long")
+            .await?;
         service.logout(&replacement.access_token).await?;
-        assert!(service.authenticate(&replacement.access_token).await.is_err());
+        assert!(
+            service
+                .authenticate(&replacement.access_token)
+                .await
+                .is_err()
+        );
 
         let mut cleanup = database.begin().await?;
         cleanup
