@@ -64,3 +64,16 @@ Application and domain modules may depend on foundation contracts and platform i
 3. Record consequential technology and protocol decisions as ADRs.
 4. Review ownership, failure modes, observability, security, and migration impact before adding infrastructure.
 5. Keep external dependencies replaceable where practical.
+
+
+## Phase 04 users and relationships
+
+The users module depends on identity and owns public profile metadata, usernames, contact relationships, blocks, privacy controls, client preferences, and expiring presence leases. It uses the Phase 02 database contract and registers through the typed module lifecycle.
+
+- Profile projections exclude email addresses and credential material.
+- Username uniqueness is enforced in PostgreSQL as well as validated in application code.
+- Contact requests are directional; accepted relationships are mutual.
+- Relationship mutations lock account rows in deterministic UUID order. Blocks remove requests and accepted relationships in the same transaction.
+- Profile and presence reads enforce privacy and bilateral block visibility.
+- Presence is a 90-second database lease. Phase 08 owns realtime fan-out and multi-node synchronization.
+- Phase 04 stores only validated HTTPS avatar references. Phase 10 owns uploads, media processing, storage, and signed access.
