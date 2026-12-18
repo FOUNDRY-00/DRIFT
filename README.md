@@ -8,12 +8,13 @@ This repository is the canonical source for DRIFT platform code. Development pro
 
 - Phase 00 — Initial governance and architecture documents exist; governance review remains open.
 - Phase 01 — Foundation implementation is present. Acceptance remains open because a verified Cargo.lock and clean locked build are outstanding.
-- Phase 02 — Core platform runtime implementation is on branch phase-02/core-platform-architecture. Formatting, Clippy, workspace tests, and live PostgreSQL integration all pass in CI; the pull request is open and unmerged.
+- Phase 02 — Core platform runtime is merged to main; formatting, Clippy, workspace tests, and live PostgreSQL integration passed in CI.
+- Phase 03 — Accounts and authentication are being implemented on branch phase-03/accounts-authentication. Acceptance is pending CI and live PostgreSQL verification.
 
 ## Workspace layout
 
 - crates/drift-foundation — cross-cutting configuration, errors, identifiers, telemetry, and version metadata.
-- crates/drift-platform — application bootstrap, module lifecycle, API, events, persistence, health, and task supervision.
+- crates/drift-platform — application bootstrap, module lifecycle, API, events, persistence, health, task supervision, and account identity.
 - migrations — versioned PostgreSQL schema migrations embedded into the platform binary.
 - docs/adr — architecture decision records.
 - docs/phases — phase acceptance evidence.
