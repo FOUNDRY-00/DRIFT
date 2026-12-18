@@ -252,7 +252,6 @@ impl PlatformModule for CoreModule {
     }
 }
 
-
 /// Identity module that publishes the account and authentication service.
 pub struct IdentityModule;
 
