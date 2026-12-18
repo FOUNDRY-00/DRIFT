@@ -213,7 +213,7 @@ impl ProfileService {
         if updated != 1 {
             return Err(ProfileError::NotFound);
         }
-        tx.execute(SqlStatement::new(
+        let profile_changed = tx.execute(SqlStatement::new(
             "UPDATE drift_user_profiles \
              SET username = $1, bio = $2, avatar_url = NULLIF($3, ''), \
                  updated_at = CURRENT_TIMESTAMP \
@@ -225,6 +225,9 @@ impl ProfileService {
                 SqlValue::Uuid(account_id),
             ],
         )?).await.map_err(map_database_error)?;
+        if profile_changed != 1 {
+            return Err(ProfileError::NotFound);
+        }
         record_audit(&mut *tx, account_id, account_id, "user.profile.updated", json!({})).await?;
         let value = tx.fetch_optional_json(SqlStatement::new(
             "SELECT jsonb_build_object(\
@@ -611,14 +614,29 @@ impl ProfileService {
         let activity = activity.map(validate_activity).transpose()?;
         let mut tx = self.database.begin().await?;
         if state == "offline" {
+            let existed = tx.fetch_optional_json(SqlStatement::new(
+                "SELECT jsonb_build_object('state', state) FROM drift_user_presence WHERE account_id = $1 FOR UPDATE",
+                vec![SqlValue::Uuid(account_id)],
+            )?).await?.is_some();
             tx.execute(SqlStatement::new(
                 "DELETE FROM drift_user_presence WHERE account_id = $1",
                 vec![SqlValue::Uuid(account_id)],
             )?).await?;
-            record_audit(&mut *tx, account_id, account_id, "user.presence.updated", json!({ "state": "offline" })).await?;
+            if existed {
+                record_audit(&mut *tx, account_id, account_id, "user.presence.updated", json!({ "state": "offline" })).await?;
+            }
             tx.commit().await?;
             return Ok(Presence { state: "offline".to_owned(), activity: None, expires_at: None });
         }
+        let previous = tx.fetch_optional_json(SqlStatement::new(
+            "SELECT jsonb_build_object('state', state, 'activity', activity) \
+             FROM drift_user_presence WHERE account_id = $1 FOR UPDATE",
+            vec![SqlValue::Uuid(account_id)],
+        )?).await?;
+        let changed_state = previous.as_ref().is_none_or(|value| {
+            value.get("state").and_then(Value::as_str) != Some(state)
+                || value.get("activity").and_then(Value::as_str) != activity.as_deref()
+        });
         tx.execute(SqlStatement::new(
             "INSERT INTO drift_user_presence (account_id, state, activity, expires_at) \
              VALUES ($1, $2, NULLIF($3, ''), CURRENT_TIMESTAMP + ($4::BIGINT * INTERVAL '1 second')) \
@@ -631,7 +649,9 @@ impl ProfileService {
                 SqlValue::I64(PRESENCE_TTL_SECS),
             ],
         )?).await?;
-        record_audit(&mut *tx, account_id, account_id, "user.presence.updated", json!({ "state": state })).await?;
+        if changed_state {
+            record_audit(&mut *tx, account_id, account_id, "user.presence.updated", json!({ "state": state })).await?;
+        }
         let value = tx.fetch_optional_json(SqlStatement::new(
             "SELECT jsonb_build_object('state', state, 'activity', activity, 'expires_at', expires_at) \
              FROM drift_user_presence WHERE account_id = $1",
@@ -647,6 +667,7 @@ impl ProfileService {
         let mut tx = self.database.begin().await?;
         let value = tx.fetch_optional_json(SqlStatement::new(
             "SELECT jsonb_build_object(\
+                'account_id', a.id, \
                 'blocked', EXISTS (SELECT 1 FROM drift_user_blocks b WHERE \
                     (b.blocker_id = $1 AND b.blocked_id = a.id) OR \
                     (b.blocker_id = a.id AND b.blocked_id = $1)), \
@@ -672,15 +693,7 @@ impl ProfileService {
         if value.get("blocked").and_then(Value::as_bool).unwrap_or(true) {
             return Err(ProfileError::NotFound);
         }
-        let is_self = {
-            let mut lookup = self.database.begin().await?;
-            let id = lookup.fetch_optional_json(SqlStatement::new(
-                "SELECT jsonb_build_object('id', account_id) FROM drift_user_profiles WHERE username = $1",
-                vec![SqlValue::Text(username)],
-            )?).await?;
-            lookup.rollback().await?;
-            id.and_then(|v| uuid_field(&v, "id")) == Some(viewer_id)
-        };
+        let is_self = uuid_field(&value, "account_id") == Some(viewer_id);
         let is_friend = value.get("is_friend").and_then(Value::as_bool).unwrap_or(false);
         let visibility = value.get("profile_visibility").and_then(Value::as_str).unwrap_or("private");
         let visible = is_self || (visibility == "public") || (visibility == "friends" && is_friend);
