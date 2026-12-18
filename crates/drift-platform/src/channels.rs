@@ -1263,8 +1263,8 @@ fn validate_channel_name(value: &str) -> Result<String, ChannelError> {
         || !value
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
-        || value.starts_with('-')
-        || value.ends_with('-')
+        || !value.as_bytes()[0].is_ascii_alphanumeric()
+        || !value.as_bytes()[value.len() - 1].is_ascii_alphanumeric()
     {
         return Err(ChannelError::InvalidInput(
             "channel name must be 2-64 lowercase letters, digits, hyphens, or underscores",
