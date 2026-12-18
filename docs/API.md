@@ -183,3 +183,48 @@ Errors use a stable shape:
 ```
 
 Common status codes are 400 for invalid input, 401 for missing/invalid sessions, 403 for insufficient community authority, 404 for missing or privacy-hidden resources, 409 for state conflicts, 413 for oversized JSON bodies, and 500 for internal failures. Database and driver details are never returned.
+
+
+## Phase 06 — Channels and permissions
+
+All routes below require an authenticated bearer session and an active workspace. The service enforces permissions against current database state; clients must not treat hidden UI controls as authorization.
+
+| Method | Path | Behavior / required authority |
+|---|---|---|
+| GET | `/api/v1/communities/{slug}/channels` | List visible categories and channels; channels without effective `VIEW_CHANNEL` are omitted |
+| POST | `/api/v1/communities/{slug}/channels` | Create text, announcement, or voice channel; `MANAGE_CHANNELS` |
+| GET | `/api/v1/communities/{slug}/channels/{channel_id}` | Read channel only with effective `VIEW_CHANNEL`; slug and channel workspace must match |
+| PUT | `/api/v1/communities/{slug}/channels/{channel_id}` | Update name, topic, category, and position; `MANAGE_CHANNELS` |
+| DELETE | `/api/v1/communities/{slug}/channels/{channel_id}` | Archive channel; `MANAGE_CHANNELS` |
+| POST | `/api/v1/communities/{slug}/channels/{channel_id}/restore` | Restore archived channel; `MANAGE_CHANNELS` |
+| POST | `/api/v1/communities/{slug}/categories` | Create category; `MANAGE_CHANNELS` |
+| PUT/DELETE | `/api/v1/communities/{slug}/categories/{category_id}` | Rename/reorder or delete category; `MANAGE_CHANNELS` |
+| GET/POST | `/api/v1/communities/{slug}/roles` | List roles or create role; creation requires `MANAGE_ROLES` |
+| PUT/DELETE | `/api/v1/communities/{slug}/roles/{role_id}` | Update or delete a custom role; `MANAGE_ROLES` and role hierarchy |
+| PUT/DELETE | `/api/v1/communities/{slug}/members/{username}/roles/{role_id}` | Assign or remove a custom role; `MANAGE_ROLES` and role hierarchy |
+| PUT/DELETE | `/api/v1/communities/{slug}/channels/{channel_id}/permissions/{role_id}` | Set or reset channel role override; `MANAGE_ROLES` and role hierarchy |
+
+Channel create/update JSON fields: `name`, `topic`, `kind` (`text`, `announcement`, `voice`), `category_id` (nullable), and non-negative `position`. Role create/update fields: `name`, `color` (nullable `#RRGGBB`), `position`, and `permissions` (integer bitset). Channel override fields are integer bitsets `allow` and `deny`; a bit cannot be present in both.
+
+### Permission bitset
+
+| Permission | Decimal bit |
+|---|---:|
+| VIEW_CHANNEL | 1 |
+| SEND_MESSAGES | 2 |
+| MANAGE_MESSAGES | 4 |
+| CONNECT | 8 |
+| SPEAK | 16 |
+| MANAGE_CHANNELS | 32 |
+| MANAGE_ROLES | 64 |
+| MANAGE_MEMBERS | 128 |
+| MANAGE_COMMUNITY | 256 |
+| INVITE_MEMBERS | 512 |
+| VIEW_AUDIT_LOG | 1024 |
+| ADMINISTRATOR | 1152921504606846976 |
+
+Every workspace has an immutable `@everyone` baseline role. New members inherit it without a separate assignment. Existing Phase 05 administrators receive a community-scoped Administrators role; the existing owner/admin/member membership model remains compatible. Owners bypass permission checks. Only owners may create or grant the `ADMINISTRATOR` bit. Non-owners with `MANAGE_ROLES` may manage only roles below their highest assigned role and cannot grant permissions they do not themselves hold.
+
+Channel overrides are limited to `VIEW_CHANNEL`, `SEND_MESSAGES`, `MANAGE_MESSAGES`, `CONNECT`, and `SPEAK`; they cannot grant workspace-wide authority. Effective channel permissions are calculated from inherited role grants, with explicit denies applied before explicit role allows. Private channels are implemented by denying `VIEW_CHANNEL` to the baseline role and allowing it to selected roles. A caller lacking channel visibility receives a non-disclosing not-found response.
+
+Voice channels in this phase are metadata and authorization resources only. Message persistence/delivery, voice transport, realtime fan-out, and media remain in their separately scheduled phases.
