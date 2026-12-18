@@ -378,9 +378,9 @@ mod tests {
             .uri("/api/v1/auth/login")
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body));
-        let request = match request {
-            Ok(request) => request,
-            Err(error) => panic!("test request construction failed: {error}"),
+        assert!(request.is_ok());
+        let Some(request) = request.ok() else {
+            return;
         };
         let response = app.oneshot(request).await;
         let response = match response {
