@@ -41,6 +41,7 @@ pub const INVITE_MEMBERS: i64 = 1 << 9;
 pub const VIEW_AUDIT_LOG: i64 = 1 << 10;
 /// Permission bit: bypass all channel permissions. Only the workspace owner may grant it.
 pub const ADMINISTRATOR: i64 = 1 << 60;
+const CHANNEL_OVERRIDE_PERMISSIONS: i64 = VIEW_CHANNEL | SEND_MESSAGES | MANAGE_MESSAGES | CONNECT | SPEAK;
 const KNOWN_PERMISSIONS: i64 = VIEW_CHANNEL
     | SEND_MESSAGES
     | MANAGE_MESSAGES
@@ -174,6 +175,10 @@ pub struct Channel {
     pub can_view: bool,
     /// Whether the requesting account may send messages.
     pub can_send: bool,
+    /// Whether the requesting account may connect to this voice channel.
+    pub can_connect: bool,
+    /// Whether the requesting account may speak in this voice channel.
+    pub can_speak: bool,
     /// Creation timestamp.
     pub created_at: String,
     /// Last update timestamp.
@@ -261,10 +266,12 @@ impl ChannelService {
                 .has_channel_permission(&mut *tx, community.id, channel.id, account_id, VIEW_CHANNEL)
                 .await?
             {
-                let can_send = self
-                    .has_channel_permission(&mut *tx, community.id, channel.id, account_id, SEND_MESSAGES)
-                    .await?;
-                channels.push(Channel { can_view: true, can_send, ..channel });
+                let can_send = channel.kind != ChannelKind::Voice
+                    && self.has_channel_permission(&mut *tx, community.id, channel.id, account_id, SEND_MESSAGES).await?
+                    && (channel.kind != ChannelKind::Announcement || self.has_channel_permission(&mut *tx, community.id, channel.id, account_id, MANAGE_MESSAGES).await?);
+                let can_connect = channel.kind == ChannelKind::Voice && self.has_channel_permission(&mut *tx, community.id, channel.id, account_id, CONNECT).await?;
+                let can_speak = channel.kind == ChannelKind::Voice && self.has_channel_permission(&mut *tx, community.id, channel.id, account_id, SPEAK).await?;
+                channels.push(Channel { can_view: true, can_send, can_connect, can_speak, ..channel });
             }
         }
         let visible_category_ids = channels.iter().filter_map(|channel| channel.category_id).collect::<Vec<_>>();
@@ -292,8 +299,12 @@ impl ChannelService {
             return Err(ChannelError::NotFound);
         }
         let parsed = parse_channel(row.clone())?;
-        let can_send = self.has_channel_permission(&mut *tx, community_id, channel_id, account_id, SEND_MESSAGES).await? && (parsed.kind != ChannelKind::Announcement || self.has_channel_permission(&mut *tx, community_id, channel_id, account_id, MANAGE_MESSAGES).await?);
-        let channel = Channel { can_view: true, can_send, ..parsed };
+        let can_send = parsed.kind != ChannelKind::Voice
+            && self.has_channel_permission(&mut *tx, community_id, channel_id, account_id, SEND_MESSAGES).await?
+            && (parsed.kind != ChannelKind::Announcement || self.has_channel_permission(&mut *tx, community_id, channel_id, account_id, MANAGE_MESSAGES).await?);
+        let can_connect = parsed.kind == ChannelKind::Voice && self.has_channel_permission(&mut *tx, community_id, channel_id, account_id, CONNECT).await?;
+        let can_speak = parsed.kind == ChannelKind::Voice && self.has_channel_permission(&mut *tx, community_id, channel_id, account_id, SPEAK).await?;
+        let channel = Channel { can_view: true, can_send, can_connect, can_speak, ..parsed };
         tx.rollback().await?;
         Ok(channel)
     }
@@ -401,10 +412,14 @@ impl ChannelService {
             vec![SqlValue::Uuid(Uuid::new_v4()), SqlValue::Uuid(community.id), category_id.map_or_else(|| SqlValue::Text(String::new()), |id| SqlValue::Text(id.to_string())), SqlValue::Text(name), SqlValue::Text(topic), SqlValue::Text(kind.as_str().to_owned()), SqlValue::I64(i64::from(position))],
         )?).await.map_err(map_conflict)?.ok_or_else(|| ChannelError::InvalidStoredData("channel insert returned no row".into()))?;
         let channel = parse_channel(row)?;
-        let can_send = self.has_channel_permission(&mut *tx, community.id, channel.id, actor_id, SEND_MESSAGES).await? && (channel.kind != ChannelKind::Announcement || self.has_channel_permission(&mut *tx, community.id, channel.id, actor_id, MANAGE_MESSAGES).await?);
+        let can_send = channel.kind != ChannelKind::Voice
+            && self.has_channel_permission(&mut *tx, community.id, channel.id, actor_id, SEND_MESSAGES).await?
+            && (channel.kind != ChannelKind::Announcement || self.has_channel_permission(&mut *tx, community.id, channel.id, actor_id, MANAGE_MESSAGES).await?);
+        let can_connect = channel.kind == ChannelKind::Voice && self.has_channel_permission(&mut *tx, community.id, channel.id, actor_id, CONNECT).await?;
+        let can_speak = channel.kind == ChannelKind::Voice && self.has_channel_permission(&mut *tx, community.id, channel.id, actor_id, SPEAK).await?;
         record_audit(&mut *tx, community.id, actor_id, "channel.created", json!({"channel_id": channel.id, "kind": kind})).await?;
         tx.commit().await?;
-        Ok(Channel { can_view: true, can_send, ..channel })
+        Ok(Channel { can_view: true, can_send, can_connect, can_speak, ..channel })
     }
 
     /// Update channel metadata, category, and ordering.
@@ -481,6 +496,7 @@ impl ChannelService {
     ) -> Result<CommunityRole, ChannelError> {
         let name = validate_name(name)?;
         let color = validate_color(color)?;
+        validate_position(position)?;
         validate_position(position)?;
         validate_position(position)?;
         validate_permissions(permissions)?;
@@ -578,6 +594,7 @@ impl ChannelService {
     pub async fn set_channel_override(&self, actor_id: Uuid, slug: &str, channel_id: Uuid, role_id: Uuid, allow: i64, deny: i64) -> Result<(), ChannelError> {
         validate_permissions(allow)?;
         validate_permissions(deny)?;
+        if (allow | deny) & !CHANNEL_OVERRIDE_PERMISSIONS != 0 { return Err(ChannelError::InvalidInput("channel overrides may only change channel-scoped permissions")); }
         if allow & deny != 0 { return Err(ChannelError::InvalidInput("a permission cannot be both allowed and denied")); }
         let mut tx = self.database.begin().await?;
         let community = community_by_slug(&mut *tx, slug, true).await?;
@@ -663,7 +680,7 @@ impl ChannelService {
         )?).await?.ok_or(ChannelError::NotFound)?;
         let authority = self.role_authority(tx, community_id, actor_id).await?;
         if bool_field(&role, "is_default")? {
-            if !authority.owner { return Err(ChannelError::Forbidden); }
+            if !authority.owner && authority.max_position <= 0 { return Err(ChannelError::Forbidden); }
             return Ok(());
         }
         if !authority.owner && (i64_field(&role, "position")? >= i64::from(authority.max_position) || i64_field(&role, "permissions")? & !authority.permissions != 0) {
@@ -813,7 +830,7 @@ fn parse_channel(value: Value) -> Result<Channel, ChannelError> {
         "voice" => ChannelKind::Voice,
         _ => return Err(ChannelError::InvalidStoredData("unknown channel kind".into())),
     };
-    Ok(Channel { id: uuid_field(&value, "id")?, community_id: uuid_field(&value, "community_id")?, category_id: optional_uuid(&value, "category_id")?, name: string_field(&value, "name")?, topic: string_field(&value, "topic")?, kind, position: i64_field(&value, "position")?.try_into().map_err(|_| ChannelError::InvalidStoredData("channel position overflow".into()))?, archived: bool_field(&value, "archived")?, can_view: false, can_send: false, created_at: string_field(&value, "created_at")?, updated_at: string_field(&value, "updated_at")? })
+    Ok(Channel { id: uuid_field(&value, "id")?, community_id: uuid_field(&value, "community_id")?, category_id: optional_uuid(&value, "category_id")?, name: string_field(&value, "name")?, topic: string_field(&value, "topic")?, kind, position: i64_field(&value, "position")?.try_into().map_err(|_| ChannelError::InvalidStoredData("channel position overflow".into()))?, archived: bool_field(&value, "archived")?, can_view: false, can_send: false, can_connect: false, can_speak: false, created_at: string_field(&value, "created_at")?, updated_at: string_field(&value, "updated_at")? })
 }
 fn parse_role(value: Value) -> Result<CommunityRole, ChannelError> {
     Ok(CommunityRole { id: uuid_field(&value, "id")?, community_id: uuid_field(&value, "community_id")?, name: string_field(&value, "name")?, color: match value.get("color") { Some(Value::Null) => None, Some(Value::String(v)) => Some(v.clone()), _ => return Err(ChannelError::InvalidStoredData("invalid role color".into())) }, position: i64_field(&value, "position")?.try_into().map_err(|_| ChannelError::InvalidStoredData("role position overflow".into()))?, permissions: i64_field(&value, "permissions")?, is_default: bool_field(&value, "is_default")?, created_at: string_field(&value, "created_at")? })
