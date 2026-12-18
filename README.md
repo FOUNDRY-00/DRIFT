@@ -10,8 +10,8 @@ This repository is the canonical source for DRIFT platform code. Development pro
 - Phase 01 — Foundation implementation is present. Acceptance remains open because a verified Cargo.lock and clean locked build are outstanding.
 - Phase 02 — Core platform runtime is merged to main; formatting, Clippy, workspace tests, and live PostgreSQL integration passed in CI.
 - Phase 03 — Accounts and authentication are merged to main. Formatting, Clippy, workspace tests, and live PostgreSQL identity lifecycle tests passed in CI. Email verification, recovery, MFA, and trusted-edge rate limiting remain production gates.
-- Phase 04 — Users and relationships are implemented on branch phase-04/users-relationships. Formatting, Clippy, workspace tests, and live PostgreSQL integration tests pass in CI; PR #3 is ready for review. Media uploads, realtime fan-out, and user discovery remain assigned to Phases 10, 08, and 12.
-- Phase 05 — Communities and workspaces are being implemented on branch phase-05/communities-workspaces, stacked on Phase 04 pending PR #3 merge. Scope includes public/private communities, membership, invitations, discovery, ownership transfer, settings, and lifecycle. CI/PostgreSQL acceptance is pending.
+- Phase 04 — Users and relationships are merged to main in PR #3. Formatting, Clippy, workspace tests, and live PostgreSQL integration tests passed in CI. Media uploads, realtime fan-out, and user discovery remain assigned to Phases 10, 08, and 12.
+- Phase 05 — Communities and workspaces are being implemented on branch phase-05/communities-workspaces, based on the merged Phase 04 implementation. Scope includes public/private communities, membership, invitations, discovery, ownership transfer, settings, and lifecycle. CI/PostgreSQL acceptance is pending.
 
 ## Workspace layout
 
