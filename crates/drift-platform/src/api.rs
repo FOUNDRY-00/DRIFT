@@ -1222,6 +1222,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn community_routes_require_a_bearer_session() {
+        let database = Arc::new(TestDatabase);
+        let health = Arc::new(HealthService::new(database.clone()));
+        let identity = Arc::new(IdentityService::new(database.clone()));
+        let profiles = Arc::new(ProfileService::new(database.clone()));
+        let communities = Arc::new(CommunityService::new(database));
+        let app = router(health, EventBus::default(), identity, profiles, communities);
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/communities/mine")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
     async fn protected_account_route_requires_a_bearer_session() {
         let database = Arc::new(TestDatabase { ready: true });
         let health = Arc::new(HealthService::new("test-service", database.clone()));
