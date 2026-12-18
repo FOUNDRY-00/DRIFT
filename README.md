@@ -13,7 +13,7 @@ This repository is the canonical source for DRIFT platform code. Development pro
 - Phase 04 — Users and relationships are merged to main in PR #3. Formatting, Clippy, workspace tests, and live PostgreSQL integration tests passed in CI. Media uploads, realtime fan-out, and user discovery remain assigned to Phases 10, 08, and 12.
 - Phase 05 — Communities and workspaces are merged to main in PR #4. Formatting, Clippy, workspace tests, and live PostgreSQL integration tests passed in CI.
 - Phase 06 — Channels, categories, granular workspace roles, inherited permissions, and channel authorization are merged to main in PR #5.
-- Phase 07 — Durable channel messaging, replies, pagination, editing, and moderation are under implementation on branch phase-07/messaging (PR #6 draft; verification pending).
+- Phase 07 — Durable channel messaging, replies, pagination, editing, and moderation are implemented on branch phase-07/messaging; PR #6 is open for review and CI/PostgreSQL acceptance passes.
 
 ## Workspace layout
 
