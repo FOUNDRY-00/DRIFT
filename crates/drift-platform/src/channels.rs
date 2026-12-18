@@ -291,8 +291,9 @@ impl ChannelService {
         if !self.has_channel_permission(&mut *tx, community_id, channel_id, account_id, VIEW_CHANNEL).await? {
             return Err(ChannelError::NotFound);
         }
-        let can_send = self.has_channel_permission(&mut *tx, community_id, channel_id, account_id, SEND_MESSAGES).await?;
-        let channel = Channel { can_view: true, can_send, ..parse_channel(row)? };
+        let parsed = parse_channel(row.clone())?;
+        let can_send = self.has_channel_permission(&mut *tx, community_id, channel_id, account_id, SEND_MESSAGES).await? && (parsed.kind != ChannelKind::Announcement || self.has_channel_permission(&mut *tx, community_id, channel_id, account_id, MANAGE_MESSAGES).await?);
+        let channel = Channel { can_view: true, can_send, ..parsed };
         tx.rollback().await?;
         Ok(channel)
     }
@@ -400,7 +401,7 @@ impl ChannelService {
             vec![SqlValue::Uuid(Uuid::new_v4()), SqlValue::Uuid(community.id), category_id.map_or_else(|| SqlValue::Text(String::new()), |id| SqlValue::Text(id.to_string())), SqlValue::Text(name), SqlValue::Text(topic), SqlValue::Text(kind.as_str().to_owned()), SqlValue::I64(i64::from(position))],
         )?).await.map_err(map_conflict)?.ok_or_else(|| ChannelError::InvalidStoredData("channel insert returned no row".into()))?;
         let channel = parse_channel(row)?;
-        let can_send = self.has_channel_permission(&mut *tx, community.id, channel.id, actor_id, SEND_MESSAGES).await?;
+        let can_send = self.has_channel_permission(&mut *tx, community.id, channel.id, actor_id, SEND_MESSAGES).await? && (channel.kind != ChannelKind::Announcement || self.has_channel_permission(&mut *tx, community.id, channel.id, actor_id, MANAGE_MESSAGES).await?);
         record_audit(&mut *tx, community.id, actor_id, "channel.created", json!({"channel_id": channel.id, "kind": kind})).await?;
         tx.commit().await?;
         Ok(Channel { can_view: true, can_send, ..channel })
@@ -480,6 +481,7 @@ impl ChannelService {
     ) -> Result<CommunityRole, ChannelError> {
         let name = validate_name(name)?;
         let color = validate_color(color)?;
+        validate_position(position)?;
         validate_position(position)?;
         validate_permissions(permissions)?;
         let mut tx = self.database.begin().await?;
@@ -596,6 +598,7 @@ impl ChannelService {
         let community = community_by_slug(&mut *tx, slug, true).await?;
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_ROLES).await?;
+        self.require_role_authority(&mut *tx, community.id, actor_id, role_id).await?;
         let changed = tx.execute(SqlStatement::new("DELETE FROM drift_channel_role_overrides o USING drift_channels ch WHERE o.channel_id = ch.id AND ch.community_id = $1 AND o.channel_id = $2 AND o.role_id = $3", vec![SqlValue::Uuid(community.id), SqlValue::Uuid(channel_id), SqlValue::Uuid(role_id)])?).await?;
         if changed == 0 { return Err(ChannelError::NotFound); }
         record_audit(&mut *tx, community.id, actor_id, "channel.permissions.reset", json!({"channel_id": channel_id, "role_id": role_id})).await?;
@@ -655,12 +658,15 @@ impl ChannelService {
 
     async fn require_role_authority(&self, tx: &mut dyn DatabaseTransaction, community_id: Uuid, actor_id: Uuid, role_id: Uuid) -> Result<(), ChannelError> {
         let role = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object('position', position, 'is_default', is_default) FROM drift_community_roles WHERE community_id = $1 AND id = $2",
+            "SELECT jsonb_build_object('position', position, 'permissions', permissions, 'is_default', is_default) FROM drift_community_roles WHERE community_id = $1 AND id = $2",
             vec![SqlValue::Uuid(community_id), SqlValue::Uuid(role_id)],
         )?).await?.ok_or(ChannelError::NotFound)?;
-        if bool_field(&role, "is_default")? { return Err(ChannelError::Forbidden); }
         let authority = self.role_authority(tx, community_id, actor_id).await?;
-        if !authority.owner && i64_field(&role, "position")? >= i64::from(authority.max_position) {
+        if bool_field(&role, "is_default")? {
+            if !authority.owner { return Err(ChannelError::Forbidden); }
+            return Ok(());
+        }
+        if !authority.owner && (i64_field(&role, "position")? >= i64::from(authority.max_position) || i64_field(&role, "permissions")? & !authority.permissions != 0) {
             return Err(ChannelError::Forbidden);
         }
         Ok(())
