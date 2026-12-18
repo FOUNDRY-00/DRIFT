@@ -156,8 +156,8 @@ pub enum ProfileError {
     #[error(transparent)]
     Database(#[from] DatabaseError),
     /// Stored profile data violated its typed contract.
-    #[error("stored user data is invalid")]
-    InvalidStoredData,
+    #[error("stored user data is invalid: {0}")]
+    InvalidStoredData(String),
 }
 
 /// Database-backed user and relationship application service.
@@ -1160,7 +1160,8 @@ fn uuid_field(value: &Value, field: &str) -> Option<Uuid> {
 }
 
 fn parse<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, ProfileError> {
-    serde_json::from_value(value).map_err(|_| ProfileError::InvalidStoredData)
+    serde_json::from_value(value)
+        .map_err(|error| ProfileError::InvalidStoredData(error.to_string()))
 }
 
 fn parse_list<T: for<'de> Deserialize<'de>>(values: Vec<Value>) -> Result<Vec<T>, ProfileError> {
