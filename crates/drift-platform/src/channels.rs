@@ -308,7 +308,7 @@ impl ChannelService {
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_CHANNELS).await?;
         let row = tx.fetch_optional_json(SqlStatement::new(
-            "INSERT INTO drift_channel_categories (id, community_id, name, position) VALUES ($1, $2, $3, $4) RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'name', name, 'position', position, 'created_at', created_at::TEXT)",
+            "INSERT INTO drift_channel_categories (id, community_id, name, position) VALUES ($1, $2, $3, $4::INTEGER) RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'name', name, 'position', position, 'created_at', created_at::TEXT)",
             vec![SqlValue::Uuid(Uuid::new_v4()), SqlValue::Uuid(community.id), SqlValue::Text(name), SqlValue::I64(i64::from(position))],
         )?).await.map_err(map_conflict)?.ok_or_else(|| ChannelError::InvalidStoredData("category insert returned no row".into()))?;
         let category = parse_category(row)?;
@@ -332,7 +332,7 @@ impl ChannelService {
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_CHANNELS).await?;
         let row = tx.fetch_optional_json(SqlStatement::new(
-            "UPDATE drift_channel_categories SET name = $3, position = $4 WHERE id = $1 AND community_id = $2 RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'name', name, 'position', position, 'created_at', created_at::TEXT)",
+            "UPDATE drift_channel_categories SET name = $3, position = $4::INTEGER WHERE id = $1 AND community_id = $2 RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'name', name, 'position', position, 'created_at', created_at::TEXT)",
             vec![SqlValue::Uuid(category_id), SqlValue::Uuid(community.id), SqlValue::Text(name), SqlValue::I64(i64::from(position))],
         )?).await.map_err(map_conflict)?.ok_or(ChannelError::NotFound)?;
         let category = parse_category(row)?;
@@ -389,8 +389,8 @@ impl ChannelService {
             if !exists { return Err(ChannelError::InvalidInput("category must belong to the same workspace")); }
         }
         let row = tx.fetch_optional_json(SqlStatement::new(
-            "INSERT INTO drift_channels (id, community_id, category_id, name, topic, kind, position) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'category_id', category_id, 'name', name, 'topic', topic, 'kind', kind, 'position', position, 'archived', archived, 'created_at', created_at::TEXT, 'updated_at', updated_at::TEXT)",
-            vec![SqlValue::Uuid(Uuid::new_v4()), SqlValue::Uuid(community.id), category_id.map_or(SqlValue::Text(String::new()), SqlValue::Uuid), SqlValue::Text(name), SqlValue::Text(topic), SqlValue::Text(kind.as_str().to_owned()), SqlValue::I64(i64::from(position))],
+            "INSERT INTO drift_channels (id, community_id, category_id, name, topic, kind, position) VALUES ($1, $2, NULLIF($3, '')::UUID, $4, $5, $6, $7::INTEGER) RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'category_id', category_id, 'name', name, 'topic', topic, 'kind', kind, 'position', position, 'archived', archived, 'created_at', created_at::TEXT, 'updated_at', updated_at::TEXT)",
+            vec![SqlValue::Uuid(Uuid::new_v4()), SqlValue::Uuid(community.id), category_id.map_or_else(|| SqlValue::Text(String::new()), |id| SqlValue::Text(id.to_string())), SqlValue::Text(name), SqlValue::Text(topic), SqlValue::Text(kind.as_str().to_owned()), SqlValue::I64(i64::from(position))],
         )?).await.map_err(map_conflict)?.ok_or_else(|| ChannelError::InvalidStoredData("channel insert returned no row".into()))?;
         let channel = parse_channel(row)?;
         record_audit(&mut *tx, community.id, actor_id, "channel.created", json!({"channel_id": channel.id, "kind": kind})).await?;
@@ -421,7 +421,7 @@ impl ChannelService {
             }
         }
         let row = tx.fetch_optional_json(SqlStatement::new(
-            "UPDATE drift_channels SET name = $3, topic = $4, category_id = $5, position = $6, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND community_id = $2 AND archived = FALSE RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'category_id', category_id, 'name', name, 'topic', topic, 'kind', kind, 'position', position, 'archived', archived, 'created_at', created_at::TEXT, 'updated_at', updated_at::TEXT)",
+            "UPDATE drift_channels SET name = $3, topic = $4, category_id = NULLIF($5, '')::UUID, position = $6::INTEGER, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND community_id = $2 AND archived = FALSE RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'category_id', category_id, 'name', name, 'topic', topic, 'kind', kind, 'position', position, 'archived', archived, 'created_at', created_at::TEXT, 'updated_at', updated_at::TEXT)",
             vec![SqlValue::Uuid(channel_id), SqlValue::Uuid(community.id), SqlValue::Text(name), SqlValue::Text(topic), category_id.map_or(SqlValue::Text(String::new()), SqlValue::Uuid), SqlValue::I64(i64::from(position))],
         )?).await.map_err(map_conflict)?.ok_or(ChannelError::NotFound)?;
         let channel = parse_channel(row)?;
@@ -507,7 +507,7 @@ impl ChannelService {
         if permissions & ADMINISTRATOR != 0 && community.owner_id != actor_id {
             return Err(ChannelError::Forbidden);
         }
-        let row = tx.fetch_optional_json(SqlStatement::new("UPDATE drift_community_roles SET name = $3, color = $4, position = $5, permissions = $6 WHERE id = $1 AND community_id = $2 AND is_default = FALSE RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'name', name, 'color', color, 'position', position, 'permissions', permissions, 'is_default', is_default, 'created_at', created_at::TEXT)", vec![SqlValue::Uuid(role_id), SqlValue::Uuid(community.id), SqlValue::Text(name), color.map_or(SqlValue::Text(String::new()), SqlValue::Text), SqlValue::I64(i64::from(position)), SqlValue::I64(permissions)])?).await.map_err(map_conflict)?.ok_or(ChannelError::NotFound)?;
+        let row = tx.fetch_optional_json(SqlStatement::new("UPDATE drift_community_roles SET name = $3, color = NULLIF($4, ''), position = $5::INTEGER, permissions = $6 WHERE id = $1 AND community_id = $2 AND is_default = FALSE RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'name', name, 'color', color, 'position', position, 'permissions', permissions, 'is_default', is_default, 'created_at', created_at::TEXT)", vec![SqlValue::Uuid(role_id), SqlValue::Uuid(community.id), SqlValue::Text(name), color.map_or(SqlValue::Text(String::new()), SqlValue::Text), SqlValue::I64(i64::from(position)), SqlValue::I64(permissions)])?).await.map_err(map_conflict)?.ok_or(ChannelError::NotFound)?;
         let role = parse_role(row)?;
         record_audit(&mut *tx, community.id, actor_id, "role.updated", json!({"role_id": role_id, "permissions": permissions})).await?;
         tx.commit().await?;
@@ -598,8 +598,12 @@ impl ChannelService {
             "SELECT jsonb_build_object('community_id', ch.community_id, 'base', COALESCE((SELECT bit_or(r.permissions) FROM drift_community_roles r LEFT JOIN drift_member_roles mr ON mr.role_id = r.id AND mr.account_id = $2 WHERE r.community_id = ch.community_id AND (r.is_default OR mr.account_id IS NOT NULL)), 0) | CASE WHEN cm.role = 'admin' THEN $3 ELSE 0 END, 'allow', COALESCE((SELECT bit_or(o.allow_permissions) FROM drift_channel_role_overrides o JOIN drift_community_roles r ON r.id = o.role_id LEFT JOIN drift_member_roles mr ON mr.role_id = r.id AND mr.account_id = $2 WHERE o.channel_id = ch.id AND r.community_id = ch.community_id AND (r.is_default OR mr.account_id IS NOT NULL)), 0), 'deny', COALESCE((SELECT bit_or(o.deny_permissions) FROM drift_channel_role_overrides o JOIN drift_community_roles r ON r.id = o.role_id LEFT JOIN drift_member_roles mr ON mr.role_id = r.id AND mr.account_id = $2 WHERE o.channel_id = ch.id AND r.community_id = ch.community_id AND (r.is_default OR mr.account_id IS NOT NULL)), 0), 'owner', c.owner_id = $2, 'member', cm.account_id IS NOT NULL, 'status', c.status, 'archived', ch.archived) FROM drift_channels ch JOIN drift_communities c ON c.id = ch.community_id LEFT JOIN drift_community_members cm ON cm.community_id = ch.community_id AND cm.account_id = $2 WHERE ch.id = $1",
             vec![SqlValue::Uuid(channel_id), SqlValue::Uuid(account_id), SqlValue::I64(LEGACY_ADMIN_PERMISSIONS)],
         )?).await?.ok_or(ChannelError::NotFound)?;
+        if string_field(&row, "status")? != "active" || bool_field(&row, "archived")? {
+            tx.rollback().await?;
+            return Ok(false);
+        }
         if bool_field(&row, "owner")? { tx.rollback().await?; return Ok(true); }
-        if !bool_field(&row, "member")? || string_field(&row, "status")? != "active" || bool_field(&row, "archived")? {
+        if !bool_field(&row, "member")? {
             tx.rollback().await?;
             return Ok(false);
         }
