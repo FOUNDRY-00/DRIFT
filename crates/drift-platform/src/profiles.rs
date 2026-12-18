@@ -321,7 +321,7 @@ impl ProfileService {
         if changed != 1 {
             return Err(ProfileError::NotFound);
         }
-        record_audit(&mut *tx, account_id, Some(account_id), "user.privacy.updated", json!({})).await?;
+        record_audit(&mut *tx, account_id, account_id, "user.privacy.updated", json!({})).await?;
         tx.commit().await?;
         Ok(settings)
     }
@@ -367,7 +367,7 @@ impl ProfileService {
         if changed != 1 {
             return Err(ProfileError::NotFound);
         }
-        record_audit(&mut *tx, account_id, Some(account_id), "user.preferences.updated", json!({})).await?;
+        record_audit(&mut *tx, account_id, account_id, "user.preferences.updated", json!({})).await?;
         tx.commit().await?;
         Ok(UserPreferences { locale, ..preferences })
     }
@@ -429,7 +429,7 @@ impl ProfileService {
                 vec![SqlValue::Uuid(account_id), SqlValue::Uuid(target)],
             )?).await.map_err(map_database_error)?;
         }
-        record_audit(&mut *tx, account_id, Some(target), "relationship.requested", json!({})).await?;
+        record_audit(&mut *tx, account_id, target, "relationship.requested", json!({})).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -481,7 +481,7 @@ impl ProfileService {
         if changed != 1 {
             return Err(ProfileError::NotFound);
         }
-        record_audit(&mut *tx, account_id, Some(target), "relationship.removed", json!({ "reason": "request_cancelled" })).await?;
+        record_audit(&mut *tx, account_id, target, "relationship.removed", json!({ "reason": "request_cancelled" })).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -499,7 +499,7 @@ impl ProfileService {
         if changed == 0 {
             return Err(ProfileError::NotFound);
         }
-        record_audit(&mut *tx, account_id, Some(target), "relationship.removed", json!({ "reason": "friend_removed" })).await?;
+        record_audit(&mut *tx, account_id, target, "relationship.removed", json!({ "reason": "friend_removed" })).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -522,7 +522,7 @@ impl ProfileService {
              (requester_id = $2 AND recipient_id = $1)",
             vec![SqlValue::Uuid(account_id), SqlValue::Uuid(target)],
         )?).await?;
-        record_audit(&mut *tx, account_id, Some(target), "relationship.blocked", json!({})).await?;
+        record_audit(&mut *tx, account_id, target, "relationship.blocked", json!({})).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -538,7 +538,7 @@ impl ProfileService {
         if changed == 0 {
             return Err(ProfileError::NotFound);
         }
-        record_audit(&mut *tx, account_id, Some(target), "relationship.unblocked", json!({})).await?;
+        record_audit(&mut *tx, account_id, target, "relationship.unblocked", json!({})).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -615,7 +615,7 @@ impl ProfileService {
                 "DELETE FROM drift_user_presence WHERE account_id = $1",
                 vec![SqlValue::Uuid(account_id)],
             )?).await?;
-            record_audit(&mut *tx, account_id, Some(account_id), "user.presence.updated", json!({ "state": "offline" })).await?;
+            record_audit(&mut *tx, account_id, account_id, "user.presence.updated", json!({ "state": "offline" })).await?;
             tx.commit().await?;
             return Ok(Presence { state: "offline".to_owned(), activity: None, expires_at: None });
         }
@@ -631,7 +631,7 @@ impl ProfileService {
                 SqlValue::I64(PRESENCE_TTL_SECS),
             ],
         )?).await?;
-        record_audit(&mut *tx, account_id, Some(account_id), "user.presence.updated", json!({ "state": state })).await?;
+        record_audit(&mut *tx, account_id, account_id, "user.presence.updated", json!({ "state": state })).await?;
         let value = tx.fetch_optional_json(SqlStatement::new(
             "SELECT jsonb_build_object('state', state, 'activity', activity, 'expires_at', expires_at) \
              FROM drift_user_presence WHERE account_id = $1",
