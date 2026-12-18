@@ -642,8 +642,12 @@ mod tests {
                 vec![SqlValue::Uuid(account_id)],
             )?)
             .await?;
-        let stored_hash = stored_account
-            .and_then(|value| value.get("password_hash").and_then(Value::as_str).map(str::to_owned));
+        let stored_hash = stored_account.and_then(|value| {
+            value
+                .get("password_hash")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
         assert!(stored_hash.is_some_and(|hash| hash.starts_with("$argon2id$")));
         let token_hash = token_digest(&registered.access_token)?;
         let stored_session = storage_check
@@ -659,7 +663,10 @@ mod tests {
         let duplicate = service
             .register(&email, "Duplicate Account", initial_password)
             .await;
-        assert!(matches!(duplicate, Err(IdentityError::EmailAlreadyRegistered)));
+        assert!(matches!(
+            duplicate,
+            Err(IdentityError::EmailAlreadyRegistered)
+        ));
 
         let logged_in = service.login(&email, initial_password).await?;
         assert_eq!(logged_in.account.id, account_id);
