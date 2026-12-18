@@ -1135,7 +1135,11 @@ impl IntoResponse for MessageApiError {
             }
             Self::Message(MessageError::InvalidStoredData(reason)) => {
                 tracing::error!(%reason, "message storage contract failed");
-                (StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "the request could not be completed")
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal_error",
+                    "the request could not be completed",
+                )
             }
         };
         (
@@ -1231,7 +1235,11 @@ async fn send_message(
     Path((slug, channel_id)): Path<(String, Uuid)>,
     Json(request): Json<SendMessageRequest>,
 ) -> Result<(StatusCode, Json<Message>), MessageApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?).await.map_err(|_| MessageApiError::Unauthorized)?;
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?)
+        .await
+        .map_err(|_| MessageApiError::Unauthorized)?;
     let message = state
         .messages
         .send(
@@ -1252,7 +1260,11 @@ async fn edit_message(
     Path((slug, channel_id, message_id)): Path<(String, Uuid, Uuid)>,
     Json(request): Json<EditMessageRequest>,
 ) -> Result<Json<Message>, MessageApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?).await.map_err(|_| MessageApiError::Unauthorized)?;
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?)
+        .await
+        .map_err(|_| MessageApiError::Unauthorized)?;
     Ok(Json(
         state
             .messages
@@ -1266,7 +1278,11 @@ async fn delete_message(
     headers: HeaderMap,
     Path((slug, channel_id, message_id)): Path<(String, Uuid, Uuid)>,
 ) -> Result<StatusCode, MessageApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?).await.map_err(|_| MessageApiError::Unauthorized)?;
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?)
+        .await
+        .map_err(|_| MessageApiError::Unauthorized)?;
     state
         .messages
         .delete(account.id, &slug, channel_id, message_id)
