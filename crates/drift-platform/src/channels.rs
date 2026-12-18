@@ -303,6 +303,7 @@ impl ChannelService {
         position: i32,
     ) -> Result<ChannelCategory, ChannelError> {
         let name = validate_name(name)?;
+        validate_position(position)?;
         let mut tx = self.database.begin().await?;
         let community = community_by_slug(&mut *tx, slug, true).await?;
         require_active(&community)?;
@@ -327,6 +328,7 @@ impl ChannelService {
         position: i32,
     ) -> Result<ChannelCategory, ChannelError> {
         let name = validate_name(name)?;
+        validate_position(position)?;
         let mut tx = self.database.begin().await?;
         let community = community_by_slug(&mut *tx, slug, true).await?;
         require_active(&community)?;
@@ -377,10 +379,12 @@ impl ChannelService {
     ) -> Result<Channel, ChannelError> {
         let name = validate_channel_name(name)?;
         let topic = validate_topic(topic)?;
+        validate_position(position)?;
         let mut tx = self.database.begin().await?;
         let community = community_by_slug(&mut *tx, slug, true).await?;
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_CHANNELS).await?;
+        validate_position(position)?;
         if let Some(category_id) = category_id {
             let exists = tx.fetch_optional_json(SqlStatement::new(
                 "SELECT jsonb_build_object('id', id) FROM drift_channel_categories WHERE id = $1 AND community_id = $2",
@@ -393,9 +397,10 @@ impl ChannelService {
             vec![SqlValue::Uuid(Uuid::new_v4()), SqlValue::Uuid(community.id), category_id.map_or_else(|| SqlValue::Text(String::new()), |id| SqlValue::Text(id.to_string())), SqlValue::Text(name), SqlValue::Text(topic), SqlValue::Text(kind.as_str().to_owned()), SqlValue::I64(i64::from(position))],
         )?).await.map_err(map_conflict)?.ok_or_else(|| ChannelError::InvalidStoredData("channel insert returned no row".into()))?;
         let channel = parse_channel(row)?;
+        let can_send = self.has_channel_permission(&mut *tx, community.id, channel.id, actor_id, SEND_MESSAGES).await?;
         record_audit(&mut *tx, community.id, actor_id, "channel.created", json!({"channel_id": channel.id, "kind": kind})).await?;
         tx.commit().await?;
-        Ok(Channel { can_view: true, can_send: true, ..channel })
+        Ok(Channel { can_view: true, can_send, ..channel })
     }
 
     /// Update channel metadata, category, and ordering.
@@ -411,6 +416,7 @@ impl ChannelService {
     ) -> Result<Channel, ChannelError> {
         let name = validate_channel_name(name)?;
         let topic = validate_topic(topic)?;
+        validate_position(position)?;
         let mut tx = self.database.begin().await?;
         let community = community_by_slug(&mut *tx, slug, true).await?;
         require_active(&community)?;
@@ -422,7 +428,7 @@ impl ChannelService {
         }
         let row = tx.fetch_optional_json(SqlStatement::new(
             "UPDATE drift_channels SET name = $3, topic = $4, category_id = NULLIF($5, '')::UUID, position = $6::INTEGER, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND community_id = $2 AND archived = FALSE RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'category_id', category_id, 'name', name, 'topic', topic, 'kind', kind, 'position', position, 'archived', archived, 'created_at', created_at::TEXT, 'updated_at', updated_at::TEXT)",
-            vec![SqlValue::Uuid(channel_id), SqlValue::Uuid(community.id), SqlValue::Text(name), SqlValue::Text(topic), category_id.map_or(SqlValue::Text(String::new()), SqlValue::Uuid), SqlValue::I64(i64::from(position))],
+            vec![SqlValue::Uuid(channel_id), SqlValue::Uuid(community.id), SqlValue::Text(name), SqlValue::Text(topic), category_id.map_or_else(|| SqlValue::Text(String::new()), |id| SqlValue::Text(id.to_string())), SqlValue::I64(i64::from(position))],
         )?).await.map_err(map_conflict)?.ok_or(ChannelError::NotFound)?;
         let channel = parse_channel(row)?;
         record_audit(&mut *tx, community.id, actor_id, "channel.updated", json!({"channel_id": channel_id})).await?;
@@ -471,6 +477,7 @@ impl ChannelService {
     ) -> Result<CommunityRole, ChannelError> {
         let name = validate_name(name)?;
         let color = validate_color(color)?;
+        validate_position(position)?;
         validate_permissions(permissions)?;
         let mut tx = self.database.begin().await?;
         let community = community_by_slug(&mut *tx, slug, true).await?;
@@ -479,7 +486,7 @@ impl ChannelService {
         if permissions & ADMINISTRATOR != 0 && community.owner_id != actor_id {
             return Err(ChannelError::Forbidden);
         }
-        let row = tx.fetch_optional_json(SqlStatement::new("INSERT INTO drift_community_roles (id, community_id, name, color, position, permissions) VALUES ($1, $2, $3, $4, $5, $6) RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'name', name, 'color', color, 'position', position, 'permissions', permissions, 'is_default', is_default, 'created_at', created_at::TEXT)", vec![SqlValue::Uuid(Uuid::new_v4()), SqlValue::Uuid(community.id), SqlValue::Text(name), color.map_or(SqlValue::Text(String::new()), SqlValue::Text), SqlValue::I64(i64::from(position)), SqlValue::I64(permissions)])?).await.map_err(map_conflict)?.ok_or_else(|| ChannelError::InvalidStoredData("role insert returned no row".into()))?;
+        let row = tx.fetch_optional_json(SqlStatement::new("INSERT INTO drift_community_roles (id, community_id, name, color, position, permissions) VALUES ($1, $2, $3, NULLIF($4, ''), $5::INTEGER, $6) RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'name', name, 'color', color, 'position', position, 'permissions', permissions, 'is_default', is_default, 'created_at', created_at::TEXT)", vec![SqlValue::Uuid(Uuid::new_v4()), SqlValue::Uuid(community.id), SqlValue::Text(name), color.map_or(SqlValue::Text(String::new()), SqlValue::Text), SqlValue::I64(i64::from(position)), SqlValue::I64(permissions)])?).await.map_err(map_conflict)?.ok_or_else(|| ChannelError::InvalidStoredData("role insert returned no row".into()))?;
         let role = parse_role(row)?;
         record_audit(&mut *tx, community.id, actor_id, "role.created", json!({"role_id": role.id, "permissions": permissions})).await?;
         tx.commit().await?;
@@ -701,6 +708,11 @@ fn validate_color(value: Option<&str>) -> Result<Option<String>, ChannelError> {
     let value = value.trim();
     if value.len() != 7 || !value.starts_with('#') || !value[1..].bytes().all(|b| b.is_ascii_hexdigit()) { return Err(ChannelError::InvalidInput("role color must be #RRGGBB")); }
     Ok(Some(value.to_ascii_uppercase()))
+}
+
+fn validate_position(value: i32) -> Result<(), ChannelError> {
+    if value < 0 { return Err(ChannelError::InvalidInput("position cannot be negative")); }
+    Ok(())
 }
 
 fn validate_permissions(value: i64) -> Result<(), ChannelError> {
