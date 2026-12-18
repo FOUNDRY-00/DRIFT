@@ -138,3 +138,31 @@ CREATE INDEX drift_user_audit_actor_created
 
 CREATE INDEX drift_user_audit_subject_created
     ON drift_user_audit_events (subject_id, created_at DESC);
+
+-- New accounts created after this migration must receive the same profile,
+-- privacy, and preference defaults as pre-existing accounts.
+CREATE FUNCTION drift_initialize_user_defaults()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    INSERT INTO drift_user_profiles (account_id, username)
+    VALUES (NEW.id, md5(NEW.id::TEXT))
+    ON CONFLICT (account_id) DO NOTHING;
+
+    INSERT INTO drift_user_privacy_settings (account_id)
+    VALUES (NEW.id)
+    ON CONFLICT (account_id) DO NOTHING;
+
+    INSERT INTO drift_user_preferences (account_id)
+    VALUES (NEW.id)
+    ON CONFLICT (account_id) DO NOTHING;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER drift_accounts_initialize_user_defaults
+AFTER INSERT ON drift_accounts
+FOR EACH ROW
+EXECUTE FUNCTION drift_initialize_user_defaults();
