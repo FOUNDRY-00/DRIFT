@@ -475,13 +475,11 @@ mod tests {
             communities::{CommunityService, CommunityVisibility},
             identity::IdentityService,
             persistence::PgDatabase,
-            profiles::ProfileService,
         };
         let database_url = std::env::var("DRIFT_TEST_DATABASE_URL")?;
         let database = Arc::new(PgDatabase::connect(&database_url).await?);
         let identity = IdentityService::new(database.clone());
         let communities = CommunityService::new(database.clone());
-        let profiles = ProfileService::new(database.clone());
         let channels = ChannelService::new(database.clone());
         let messages = MessageService::new(database.clone());
         let owner = identity.register(&format!("phase07-owner-{}@example.test", Uuid::new_v4()), "Message Owner", "owner-password-long-enough").await?;
@@ -521,7 +519,6 @@ mod tests {
         cleanup.execute(SqlStatement::new("DELETE FROM drift_communities WHERE id = $1", vec![SqlValue::Uuid(community.id)])?).await?;
         cleanup.execute(SqlStatement::new("DELETE FROM drift_accounts WHERE id IN ($1, $2)", vec![SqlValue::Uuid(owner_id), SqlValue::Uuid(member_id)])?).await?;
         cleanup.commit().await?;
-        let _ = profiles;
         Ok(())
     }
 
