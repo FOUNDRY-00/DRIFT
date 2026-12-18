@@ -7,8 +7,8 @@ use thiserror::Error;
 use tokio::time::timeout;
 
 use crate::{
-    communities::CommunityService,
     channels::ChannelService,
+    communities::CommunityService,
     contracts::{ContractError, ModuleContext},
     health::HealthService,
     identity::IdentityService,
