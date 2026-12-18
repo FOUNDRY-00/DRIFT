@@ -52,3 +52,17 @@ Phase 02 is not an authentication system, authorization engine, secrets manager,
 - Avatar references accept HTTPS only, reject URL credentials/fragments and local/private literal IPs, and are never fetched or proxied by DRIFT. Clients load the reference directly; this client-side network privacy tradeoff is documented until Phase 10's first-party media assets are available.
 - Presence is an expiring database lease, not a durable assertion of continuous online activity. Clients must refresh it; Phase 08 will provide realtime propagation.
 - Future endpoints must apply the same privacy and block policy before exposing user-associated information.
+
+
+## Phase 05 community/workspace security boundary
+
+- Every community endpoint requires an authenticated active account. CommunityService enforces membership, owner, and administrator authority for each mutation.
+- Private community metadata and membership lists are returned only to members; private communities do not appear in discovery.
+- Public discovery is bounded to 50 results per page and 100000 maximum offset. Query length is bounded.
+- Invitation rows bind the invitation to one invitee account, expire after seven days, and permit response only by that invitee.
+- Invitation creation and acceptance check bilateral Phase 04 block records. Acceptance rechecks blocks to close the time-of-check/time-of-use gap.
+- Community state changes and audit rows commit in the same transaction. Community row locks serialize membership, invitation, settings, ownership, and lifecycle transitions.
+- A deferred database constraint trigger and partial unique index enforce the single-owner membership invariant.
+- Community deletion is soft, owner-only, and requires prior archival. Audit history remains retained; outstanding invitations are revoked.
+- User-controlled names, slugs, descriptions, search terms, and usernames are validated. SQL values are always bound parameters.
+- Phase 05 does not implement channels or granular permission inheritance; Phase 06 must establish those authorization boundaries before channel data is exposed.

@@ -24,3 +24,13 @@
 - Added structured JSON tracing initialization.
 - Added formatting, Clippy, and test CI workflow.
 - Added initial architecture, security, dependency, contribution, roadmap, and licensing documentation.
+
+
+## Unreleased — Phase 05
+
+- Added first-party public/private communities and workspaces with unique slugs and privacy-aware reads.
+- Added membership, public join, leave, member listing/removal, and ownership transfer.
+- Added seven-day account-bound invitations with expiry, decline, block checks, and uniqueness constraints.
+- Added bounded public discovery, workspace settings, archive/restore, and owner-controlled soft deletion.
+- Added durable transactional community audit events and authenticated versioned API routes.
+- Added PostgreSQL migration, community module, architecture decision, API reference, security documentation, and acceptance criteria.

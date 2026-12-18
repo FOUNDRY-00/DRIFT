@@ -1,6 +1,7 @@
 //! Core DRIFT application runtime, service contracts, and infrastructure boundaries.
 
 pub mod api;
+pub mod communities;
 pub mod contracts;
 pub mod events;
 pub mod health;
@@ -26,7 +27,9 @@ use crate::{
     contracts::{ContractError, ModuleContext, ServiceRegistry},
     events::EventBus,
     health::HealthService,
-    modules::{CoreModule, IdentityModule, ModuleError, ModuleRegistry, UsersModule},
+    modules::{
+        CommunitiesModule, CoreModule, IdentityModule, ModuleError, ModuleRegistry, UsersModule,
+    },
     persistence::{Database, DatabaseError, DatabaseHandle, PgDatabase},
     shutdown::shutdown_signal,
     tasks::{TaskError, TaskSupervisor},
@@ -103,11 +106,13 @@ pub async fn run() -> Result<(), PlatformError> {
     registry.register(Arc::new(CoreModule::new(config.service_name.clone())))?;
     registry.register(Arc::new(IdentityModule))?;
     registry.register(Arc::new(UsersModule))?;
+    registry.register(Arc::new(CommunitiesModule))?;
     let module_runtime = registry.start_all(context).await?;
     let health = services.resolve::<HealthService>()?;
     let identity = services.resolve::<crate::identity::IdentityService>()?;
     let profiles = services.resolve::<crate::profiles::ProfileService>()?;
-    let router = api::router(health, events, identity, profiles);
+    let communities = services.resolve::<crate::communities::CommunityService>()?;
+    let router = api::router(health, events, identity, profiles, communities);
 
     tracing::info!(
         service = %config.service_name,
