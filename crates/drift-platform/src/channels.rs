@@ -478,6 +478,22 @@ impl ChannelService {
         Ok(())
     }
 
+    /// Restore an archived channel after verifying the channel name remains unique.
+    pub async fn restore_channel(&self, actor_id: Uuid, slug: &str, channel_id: Uuid) -> Result<(), ChannelError> {
+        let mut tx = self.database.begin().await?;
+        let community = community_by_slug(&mut *tx, slug, true).await?;
+        require_active(&community)?;
+        self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_CHANNELS).await?;
+        let changed = tx.execute(SqlStatement::new(
+            "UPDATE drift_channels SET archived = FALSE, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND community_id = $2 AND archived = TRUE",
+            vec![SqlValue::Uuid(channel_id), SqlValue::Uuid(community.id)],
+        )?).await.map_err(map_conflict)?;
+        if changed == 0 { return Err(ChannelError::NotFound); }
+        record_audit(&mut *tx, community.id, actor_id, "channel.restored", json!({"channel_id": channel_id})).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// List workspace roles. Requires membership; the @everyone role is always returned.
     pub async fn list_roles(&self, account_id: Uuid, slug: &str) -> Result<Vec<CommunityRole>, ChannelError> {
         let mut tx = self.database.begin().await?;
