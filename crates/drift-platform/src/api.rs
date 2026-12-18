@@ -1165,11 +1165,13 @@ async fn create_channel(
         .create_channel(
             account.id,
             &slug,
-            &request.name,
-            &request.topic,
-            request.kind,
-            request.category_id,
-            request.position,
+            CreateChannelInput {
+                name: request.name,
+                topic: request.topic,
+                kind: request.kind,
+                category_id: request.category_id,
+                position: request.position,
+            },
         )
         .await?;
     Ok((StatusCode::CREATED, Json(channel)))
@@ -1192,10 +1194,12 @@ async fn update_channel(
                 account.id,
                 &slug,
                 channel_id,
-                &request.name,
-                &request.topic,
-                request.category_id,
-                request.position,
+                UpdateChannelInput {
+                    name: request.name,
+                    topic: request.topic,
+                    category_id: request.category_id,
+                    position: request.position,
+                },
             )
             .await?,
     ))
@@ -1344,10 +1348,12 @@ async fn update_role(
                 account.id,
                 &slug,
                 role_id,
-                &request.name,
-                request.color.as_deref(),
-                request.position,
-                request.permissions,
+                RoleInput {
+                    name: request.name,
+                    color: request.color,
+                    position: request.position,
+                    permissions: request.permissions,
+                },
             )
             .await?,
     ))
