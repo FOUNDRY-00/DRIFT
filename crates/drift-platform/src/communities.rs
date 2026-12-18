@@ -387,6 +387,7 @@ impl CommunityService {
         if blocked.is_some() {
             return Err(CommunityError::NotFound);
         }
+        expire_pending_invitations(&mut *tx, community.id, actor_id, Some(target_id)).await?;
         let id = Uuid::new_v4();
         tx.execute(SqlStatement::new(
             "INSERT INTO drift_community_invitations (id, community_id, inviter_id, invitee_id, status, expires_at) \
@@ -446,6 +447,7 @@ impl CommunityService {
                 "UPDATE drift_community_invitations SET status = 'expired', responded_at = CURRENT_TIMESTAMP WHERE id = $1",
                 vec![SqlValue::Uuid(invitation_id)],
             )?).await?;
+            record_audit(&mut *tx, community_id, account_id, "community.invitation.expired", json!({"invitation_id": invitation_id})).await?;
             tx.commit().await?;
             return Err(CommunityError::Conflict);
         }
@@ -542,11 +544,7 @@ impl CommunityService {
             "DELETE FROM drift_community_members WHERE community_id = $1 AND account_id = $2",
             vec![SqlValue::Uuid(community.id), SqlValue::Uuid(target_id)],
         )?).await?;
-        tx.execute(SqlStatement::new(
-            "UPDATE drift_community_invitations SET status = 'revoked', responded_at = CURRENT_TIMESTAMP \
-             WHERE community_id = $1 AND invitee_id = $2 AND status = 'pending'",
-            vec![SqlValue::Uuid(community.id), SqlValue::Uuid(target_id)],
-        )?).await?;
+        revoke_pending_invitations(&mut *tx, community.id, actor_id, Some(target_id), "member_removed").await?;
         record_audit(&mut *tx, community.id, actor_id, "community.member.removed", json!({"member_id": target_id})).await?;
         tx.commit().await?;
         Ok(())
@@ -577,11 +575,7 @@ impl CommunityService {
             "UPDATE drift_communities SET status = 'deleted', deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
             vec![SqlValue::Uuid(community.id)],
         )?).await?;
-        tx.execute(SqlStatement::new(
-            "UPDATE drift_community_invitations SET status = 'revoked', responded_at = CURRENT_TIMESTAMP \
-             WHERE community_id = $1 AND status = 'pending'",
-            vec![SqlValue::Uuid(community.id)],
-        )?).await?;
+        revoke_pending_invitations(&mut *tx, community.id, actor_id, None, "community_deleted").await?;
         record_audit(&mut *tx, community.id, actor_id, "community.deleted", json!({})).await?;
         tx.commit().await?;
         Ok(())
@@ -601,6 +595,9 @@ impl CommunityService {
             "UPDATE drift_communities SET status = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
             vec![SqlValue::Uuid(community.id), SqlValue::Text(to.to_owned())],
         )?).await?;
+        if to == "archived" {
+            revoke_pending_invitations(&mut *tx, community.id, actor_id, None, "community_archived").await?;
+        }
         record_audit(&mut *tx, community.id, actor_id, action, json!({})).await?;
         let updated = fetch_community(&mut *tx, &slug, true).await?;
         tx.commit().await?;
@@ -670,6 +667,65 @@ async fn fetch_invitation(tx: &mut dyn DatabaseTransaction, invitation_id: Uuid)
         vec![SqlValue::Uuid(invitation_id)],
     )?).await?.ok_or(CommunityError::NotFound)?;
     parse(value)
+}
+
+async fn expire_pending_invitations(
+    tx: &mut dyn DatabaseTransaction,
+    community_id: Uuid,
+    actor_id: Uuid,
+    invitee_id: Option<Uuid>,
+) -> Result<(), CommunityError> {
+    let rows = if let Some(invitee_id) = invitee_id {
+        tx.fetch_all_json(SqlStatement::new(
+            "UPDATE drift_community_invitations SET status = 'expired', responded_at = CURRENT_TIMESTAMP \\
+             WHERE community_id = $1 AND invitee_id = $2 AND status = 'pending' AND expires_at <= CURRENT_TIMESTAMP \
+             RETURNING jsonb_build_object('id', id)",
+            vec![SqlValue::Uuid(community_id), SqlValue::Uuid(invitee_id)],
+        )?).await?
+    } else {
+        tx.fetch_all_json(SqlStatement::new(
+            "UPDATE drift_community_invitations SET status = 'expired', responded_at = CURRENT_TIMESTAMP \\
+             WHERE community_id = $1 AND status = 'pending' AND expires_at <= CURRENT_TIMESTAMP \
+             RETURNING jsonb_build_object('id', id)",
+            vec![SqlValue::Uuid(community_id)],
+        )?).await?
+    };
+    for row in rows {
+        let invitation_id = uuid_field(&row, "id")
+            .ok_or_else(|| CommunityError::InvalidStoredData("expired invitation id is invalid".to_owned()))?;
+        record_audit(tx, community_id, actor_id, "community.invitation.expired", json!({"invitation_id": invitation_id})).await?;
+    }
+    Ok(())
+}
+
+async fn revoke_pending_invitations(
+    tx: &mut dyn DatabaseTransaction,
+    community_id: Uuid,
+    actor_id: Uuid,
+    invitee_id: Option<Uuid>,
+    reason: &str,
+) -> Result<(), CommunityError> {
+    let rows = if let Some(invitee_id) = invitee_id {
+        tx.fetch_all_json(SqlStatement::new(
+            "UPDATE drift_community_invitations SET status = 'revoked', responded_at = CURRENT_TIMESTAMP \\
+             WHERE community_id = $1 AND invitee_id = $2 AND status = 'pending' \
+             RETURNING jsonb_build_object('id', id)",
+            vec![SqlValue::Uuid(community_id), SqlValue::Uuid(invitee_id)],
+        )?).await?
+    } else {
+        tx.fetch_all_json(SqlStatement::new(
+            "UPDATE drift_community_invitations SET status = 'revoked', responded_at = CURRENT_TIMESTAMP \\
+             WHERE community_id = $1 AND status = 'pending' \
+             RETURNING jsonb_build_object('id', id)",
+            vec![SqlValue::Uuid(community_id)],
+        )?).await?
+    };
+    for row in rows {
+        let invitation_id = uuid_field(&row, "id")
+            .ok_or_else(|| CommunityError::InvalidStoredData("revoked invitation id is invalid".to_owned()))?;
+        record_audit(tx, community_id, actor_id, "community.invitation.revoked", json!({"invitation_id": invitation_id, "reason": reason})).await?;
+    }
+    Ok(())
 }
 
 async fn record_audit(tx: &mut dyn DatabaseTransaction, community_id: Uuid, actor_id: Uuid, action: &str, metadata: Value) -> Result<(), CommunityError> {
