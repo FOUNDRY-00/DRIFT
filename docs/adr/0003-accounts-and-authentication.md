@@ -11,7 +11,7 @@ Phase 03 introduces the first end-user identity boundary. It must integrate with
 
 1. Keep accounts and authentication inside the existing Rust platform process as a dedicated identity module. Do not introduce a separate identity microservice.
 2. Normalize email addresses for case-insensitive account lookup and enforce uniqueness in PostgreSQL.
-3. Hash passwords with Argon2id v1.3 using explicit parameters of 19,456 KiB memory, two iterations, one lane, and a 32-byte output. Enforce a 15-byte minimum and 128-byte maximum. Execute password hashing and verification on Tokio's blocking pool.
+3. Hash passwords with Argon2id v1.3 using explicit parameters of 19,456 KiB memory, two iterations, one lane, and a 32-byte output. Enforce a 15-byte minimum and 128-byte maximum. Execute password hashing and verification on Tokio's blocking pool, with a four-operation semaphore to bound per-process Argon2 memory use.
 4. Issue 256-bit cryptographically random opaque bearer tokens. Return a token only at session creation; persist only its SHA-256 digest. Never log or serialize token digests.
 5. Give sessions a seven-day absolute lifetime. Logout revokes one session. A password change revokes every account session.
 6. Commit account creation, initial session creation, and their durable audit records in one database transaction.
