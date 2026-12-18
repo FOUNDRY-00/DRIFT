@@ -213,14 +213,6 @@ impl IdentityService {
         };
         let mut transaction = self.database.begin().await?;
         let session = create_session(&mut *transaction, account).await?;
-        record_audit(
-            &mut *transaction,
-            "auth.session.created",
-            Some(stored.id),
-            Some(session_id_from_token_hash(&session.access_token)?),
-            json!({ "method": "password" }),
-        )
-        .await?;
         transaction.commit().await?;
         Ok(session)
     }
@@ -508,11 +500,11 @@ async fn record_audit(
     transaction
         .execute(SqlStatement::new(
             "INSERT INTO drift_identity_audit_events (id, account_id, session_id, action, metadata) \
-             VALUES ($1, $2, $3, $4, $5)",
+             VALUES ($1, NULLIF($2, '')::UUID, NULLIF($3, '')::UUID, $4, $5)",
             vec![
                 SqlValue::Uuid(Uuid::new_v4()),
-                account_id.map(SqlValue::Uuid).unwrap_or(SqlValue::Text(String::new())),
-                session_id.map(SqlValue::Uuid).unwrap_or(SqlValue::Text(String::new())),
+                SqlValue::Text(account_id.map(|id| id.to_string()).unwrap_or_default()),
+                SqlValue::Text(session_id.map(|id| id.to_string()).unwrap_or_default()),
                 SqlValue::Text(action.to_owned()),
                 SqlValue::Json(metadata),
             ],
