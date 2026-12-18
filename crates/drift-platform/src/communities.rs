@@ -820,6 +820,10 @@ mod tests {
         assert!(service.discover(None, 50, 0).await?.iter().all(|item| item.slug != "drift-builders"));
 
         let mut cleanup = database.begin().await?;
+        cleanup.execute(SqlStatement::new(
+            "DELETE FROM drift_communities WHERE slug IN ('drift-builders', 'private-lab')",
+            Vec::new(),
+        )?).await?;
         cleanup.execute(SqlStatement::new("DELETE FROM drift_accounts WHERE id IN ($1, $2, $3)", vec![SqlValue::Uuid(owner_id), SqlValue::Uuid(member_id), SqlValue::Uuid(invitee_id)])?).await?;
         cleanup.commit().await?;
         Ok(())
