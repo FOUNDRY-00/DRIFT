@@ -230,6 +230,47 @@ pub enum ChannelError {
     InvalidStoredData(String),
 }
 
+/// Validated input fields for creating a channel.
+#[derive(Clone, Debug)]
+pub struct CreateChannelInput {
+    /// Channel name.
+    pub name: String,
+    /// Optional topic text.
+    pub topic: String,
+    /// Channel kind.
+    pub kind: ChannelKind,
+    /// Optional category in the same workspace.
+    pub category_id: Option<Uuid>,
+    /// Channel ordering position.
+    pub position: i32,
+}
+
+/// Validated input fields for updating channel metadata.
+#[derive(Clone, Debug)]
+pub struct UpdateChannelInput {
+    /// Channel name.
+    pub name: String,
+    /// Optional topic text.
+    pub topic: String,
+    /// Optional category in the same workspace.
+    pub category_id: Option<Uuid>,
+    /// Channel ordering position.
+    pub position: i32,
+}
+
+/// Validated input fields for updating a custom role.
+#[derive(Clone, Debug)]
+pub struct RoleInput {
+    /// Role name.
+    pub name: String,
+    /// Optional #RRGGBB display color.
+    pub color: Option<String>,
+    /// Role hierarchy position.
+    pub position: i32,
+    /// Permission bitset.
+    pub permissions: i64,
+}
+
 /// Database-backed channel/category/role and authorization service.
 pub struct ChannelService {
     database: Arc<dyn Database>,
@@ -509,15 +550,14 @@ impl ChannelService {
         &self,
         actor_id: Uuid,
         slug: &str,
-        name: &str,
-        topic: &str,
-        kind: ChannelKind,
-        category_id: Option<Uuid>,
-        position: i32,
+        input: CreateChannelInput,
     ) -> Result<Channel, ChannelError> {
-        let name = validate_channel_name(name)?;
-        let topic = validate_topic(topic)?;
-        validate_position(position)?;
+        let name = validate_channel_name(&input.name)?;
+        let topic = validate_topic(&input.topic)?;
+        validate_position(input.position)?;
+        let kind = input.kind;
+        let category_id = input.category_id;
+        let position = input.position;
         let mut tx = self.database.begin().await?;
         let community = community_by_slug(&mut *tx, slug, true).await?;
         require_active(&community)?;
@@ -586,14 +626,13 @@ impl ChannelService {
         actor_id: Uuid,
         slug: &str,
         channel_id: Uuid,
-        name: &str,
-        topic: &str,
-        category_id: Option<Uuid>,
-        position: i32,
+        input: UpdateChannelInput,
     ) -> Result<Channel, ChannelError> {
-        let name = validate_channel_name(name)?;
-        let topic = validate_topic(topic)?;
-        validate_position(position)?;
+        let name = validate_channel_name(&input.name)?;
+        let topic = validate_topic(&input.topic)?;
+        validate_position(input.position)?;
+        let category_id = input.category_id;
+        let position = input.position;
         let mut tx = self.database.begin().await?;
         let community = community_by_slug(&mut *tx, slug, true).await?;
         require_active(&community)?;
@@ -767,13 +806,12 @@ impl ChannelService {
         actor_id: Uuid,
         slug: &str,
         role_id: Uuid,
-        name: &str,
-        color: Option<&str>,
-        position: i32,
-        permissions: i64,
+        input: RoleInput,
     ) -> Result<CommunityRole, ChannelError> {
-        let name = validate_name(name)?;
-        let color = validate_color(color)?;
+        let name = validate_name(&input.name)?;
+        let color = validate_color(input.color.as_deref())?;
+        let position = input.position;
+        let permissions = input.permissions;
         validate_position(position)?;
         validate_permissions(permissions)?;
         let mut tx = self.database.begin().await?;
