@@ -508,7 +508,10 @@ mod tests {
 
     #[test]
     fn validates_message_body_and_preserves_newlines() {
-        assert_eq!(validate_content("  hello\nworld  ").ok().as_deref(), Some("hello\nworld"));
+        assert_eq!(
+            validate_content("  hello\nworld  ").ok().as_deref(),
+            Some("hello\nworld")
+        );
         assert!(validate_content("  ").is_err());
         assert!(validate_content("bad\u{0007}body").is_err());
         assert!(validate_content(&"x".repeat(MESSAGE_CONTENT_MAX + 1)).is_err());
@@ -517,29 +520,75 @@ mod tests {
 
     #[test]
     fn channel_permission_inheritance_obeys_deny_then_allow() {
-        let context = ChannelContext { community_id: Uuid::nil(), kind: "text".into(), archived: false, community_active: true, member: true, owner: false, base: VIEW_CHANNEL | SEND_MESSAGES, allow: 0, deny: VIEW_CHANNEL };
+        let context = ChannelContext {
+            community_id: Uuid::nil(),
+            kind: "text".into(),
+            archived: false,
+            community_active: true,
+            member: true,
+            owner: false,
+            base: VIEW_CHANNEL | SEND_MESSAGES,
+            allow: 0,
+            deny: VIEW_CHANNEL,
+        };
         assert!(!has_permission(&context, VIEW_CHANNEL));
-        let allowed = ChannelContext { allow: VIEW_CHANNEL, ..context };
+        let allowed = ChannelContext {
+            allow: VIEW_CHANNEL,
+            ..context
+        };
         assert!(has_permission(&allowed, VIEW_CHANNEL));
     }
 
     #[test]
     fn voice_and_announcement_channels_apply_distinct_send_policy() {
-        let base = ChannelContext { community_id: Uuid::nil(), kind: "text".into(), archived: false, community_active: true, member: true, owner: false, base: VIEW_CHANNEL | SEND_MESSAGES, allow: 0, deny: 0 };
+        let base = ChannelContext {
+            community_id: Uuid::nil(),
+            kind: "text".into(),
+            archived: false,
+            community_active: true,
+            member: true,
+            owner: false,
+            base: VIEW_CHANNEL | SEND_MESSAGES,
+            allow: 0,
+            deny: 0,
+        };
         assert!(can_send(&base));
-        let voice = ChannelContext { kind: "voice".into(), ..base };
+        let voice = ChannelContext {
+            kind: "voice".into(),
+            ..base
+        };
         assert!(!can_send(&voice));
-        let announcement = ChannelContext { kind: "announcement".into(), ..base };
+        let announcement = ChannelContext {
+            kind: "announcement".into(),
+            ..base
+        };
         assert!(!can_send(&announcement));
-        let publisher = ChannelContext { base: VIEW_CHANNEL | SEND_MESSAGES | MANAGE_MESSAGES, ..announcement };
+        let publisher = ChannelContext {
+            base: VIEW_CHANNEL | SEND_MESSAGES | MANAGE_MESSAGES,
+            ..announcement
+        };
         assert!(can_send(&publisher));
     }
 
     #[test]
     fn workspace_owner_and_administrator_bypass_channel_policy() {
-        let context = ChannelContext { community_id: Uuid::nil(), kind: "text".into(), archived: false, community_active: true, member: true, owner: true, base: 0, allow: 0, deny: VIEW_CHANNEL | SEND_MESSAGES };
+        let context = ChannelContext {
+            community_id: Uuid::nil(),
+            kind: "text".into(),
+            archived: false,
+            community_active: true,
+            member: true,
+            owner: true,
+            base: 0,
+            allow: 0,
+            deny: VIEW_CHANNEL | SEND_MESSAGES,
+        };
         assert!(has_permission(&context, VIEW_CHANNEL));
-        let admin = ChannelContext { owner: false, base: ADMINISTRATOR, ..context };
+        let admin = ChannelContext {
+            owner: false,
+            base: ADMINISTRATOR,
+            ..context
+        };
         assert!(has_permission(&admin, SEND_MESSAGES));
     }
 
@@ -551,9 +600,11 @@ mod tests {
         assert!((1..=MAX_MESSAGE_PAGE_SIZE).contains(&MAX_MESSAGE_PAGE_SIZE));
         assert!(!(1..=MAX_MESSAGE_PAGE_SIZE).contains(&(MAX_MESSAGE_PAGE_SIZE + 1)));
     }
+
     #[tokio::test]
     #[ignore = "requires PostgreSQL; CI runs this against its PostgreSQL service"]
-    async fn channel_messages_persist_paginate_edit_delete_and_enforce_access() -> Result<(), Box<dyn std::error::Error>> {
+    async fn channel_messages_persist_paginate_edit_delete_and_enforce_access()
+    -> Result<(), Box<dyn std::error::Error>> {
         use crate::{
             channels::{ChannelKind, ChannelService, CreateChannelInput},
             communities::{CommunityService, CommunityVisibility},
@@ -566,44 +617,160 @@ mod tests {
         let communities = CommunityService::new(database.clone());
         let channels = ChannelService::new(database.clone());
         let messages = MessageService::new(database.clone());
-        let owner = identity.register(&format!("phase07-owner-{}@example.test", Uuid::new_v4()), "Message Owner", "owner-password-long-enough").await?;
-        let member = identity.register(&format!("phase07-member-{}@example.test", Uuid::new_v4()), "Message Member", "member-password-long-enough").await?;
+        let owner = identity
+            .register(
+                &format!("phase07-owner-{}@example.test", Uuid::new_v4()),
+                "Message Owner",
+                "owner-password-long-enough",
+            )
+            .await?;
+        let member = identity
+            .register(
+                &format!("phase07-member-{}@example.test", Uuid::new_v4()),
+                "Message Member",
+                "member-password-long-enough",
+            )
+            .await?;
         let owner_id = owner.account.id;
         let member_id = member.account.id;
         let slug = format!("phase07-{}", Uuid::new_v4().simple());
-        let community = communities.create(owner_id, "Messaging Workspace", &slug, "Phase 07 integration fixture", CommunityVisibility::Public).await?;
+        let community = communities
+            .create(
+                owner_id,
+                "Messaging Workspace",
+                &slug,
+                "Phase 07 integration fixture",
+                CommunityVisibility::Public,
+            )
+            .await?;
         communities.join(member_id, &slug).await?;
-        let channel = channels.create_channel(owner_id, &slug, CreateChannelInput {
-            name: "general".into(), topic: "Messaging test".into(), kind: ChannelKind::Text, category_id: None, position: 0,
-        }).await?;
+        let channel = channels
+            .create_channel(
+                owner_id,
+                &slug,
+                CreateChannelInput {
+                    name: "general".into(),
+                    topic: "Messaging test".into(),
+                    kind: ChannelKind::Text,
+                    category_id: None,
+                    position: 0,
+                },
+            )
+            .await?;
         let nonce = Uuid::new_v4();
-        let first = messages.send(member_id, &slug, channel.id, nonce, "first durable message", None).await?;
+        let first = messages
+            .send(
+                member_id,
+                &slug,
+                channel.id,
+                nonce,
+                "first durable message",
+                None,
+            )
+            .await?;
         assert_eq!(first.content, "first durable message");
-        let replay = messages.send(member_id, &slug, channel.id, nonce, "first durable message", None).await?;
+        let replay = messages
+            .send(
+                member_id,
+                &slug,
+                channel.id,
+                nonce,
+                "first durable message",
+                None,
+            )
+            .await?;
         assert_eq!(replay.id, first.id);
-        assert!(matches!(messages.send(member_id, &slug, channel.id, nonce, "different payload", None).await, Err(MessageError::Conflict)));
-        let second = messages.send(member_id, &slug, channel.id, Uuid::new_v4(), "reply message", Some(first.id)).await?;
-        let page = messages.list(member_id, &slug, channel.id, None, Some(1)).await?;
+        assert!(matches!(
+            messages
+                .send(
+                    member_id,
+                    &slug,
+                    channel.id,
+                    nonce,
+                    "different payload",
+                    None
+                )
+                .await,
+            Err(MessageError::Conflict)
+        ));
+        let second = messages
+            .send(
+                member_id,
+                &slug,
+                channel.id,
+                Uuid::new_v4(),
+                "reply message",
+                Some(first.id),
+            )
+            .await?;
+        let page = messages
+            .list(member_id, &slug, channel.id, None, Some(1))
+            .await?;
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].id, second.id);
         assert_eq!(page.next_before, Some(first.id));
-        let older = messages.list(member_id, &slug, channel.id, page.next_before, Some(10)).await?;
+        let older = messages
+            .list(member_id, &slug, channel.id, page.next_before, Some(10))
+            .await?;
         assert_eq!(older.items.len(), 1);
         assert_eq!(older.items[0].id, first.id);
-        let edited = messages.edit(member_id, &slug, channel.id, first.id, "edited durable message").await?;
+        let edited = messages
+            .edit(
+                member_id,
+                &slug,
+                channel.id,
+                first.id,
+                "edited durable message",
+            )
+            .await?;
         assert_eq!(edited.content, "edited durable message");
-        assert!(messages.delete(owner_id, &slug, channel.id, first.id).await.is_ok());
-        let deleted = messages.list(member_id, &slug, channel.id, None, Some(10)).await?;
-        assert!(deleted.items.iter().any(|message| message.id == first.id && message.deleted && message.content.is_empty()));
-        assert!(matches!(messages.list(Uuid::new_v4(), &slug, channel.id, None, None).await, Err(MessageError::NotFound)));
+        assert!(
+            messages
+                .delete(owner_id, &slug, channel.id, first.id)
+                .await
+                .is_ok()
+        );
+        let deleted = messages
+            .list(member_id, &slug, channel.id, None, Some(10))
+            .await?;
+        assert!(
+            deleted.items.iter().any(|message| message.id == first.id
+                && message.deleted
+                && message.content.is_empty())
+        );
+        assert!(matches!(
+            messages
+                .list(Uuid::new_v4(), &slug, channel.id, None, None)
+                .await,
+            Err(MessageError::NotFound)
+        ));
 
         let mut cleanup = database.begin().await?;
-        cleanup.execute(SqlStatement::new("DELETE FROM drift_message_audit_events WHERE community_id = $1", vec![SqlValue::Uuid(community.id)])?).await?;
-        cleanup.execute(SqlStatement::new("DELETE FROM drift_channel_audit_events WHERE community_id = $1", vec![SqlValue::Uuid(community.id)])?).await?;
-        cleanup.execute(SqlStatement::new("DELETE FROM drift_communities WHERE id = $1", vec![SqlValue::Uuid(community.id)])?).await?;
-        cleanup.execute(SqlStatement::new("DELETE FROM drift_accounts WHERE id IN ($1, $2)", vec![SqlValue::Uuid(owner_id), SqlValue::Uuid(member_id)])?).await?;
+        cleanup
+            .execute(SqlStatement::new(
+                "DELETE FROM drift_message_audit_events WHERE community_id = $1",
+                vec![SqlValue::Uuid(community.id)],
+            )?)
+            .await?;
+        cleanup
+            .execute(SqlStatement::new(
+                "DELETE FROM drift_channel_audit_events WHERE community_id = $1",
+                vec![SqlValue::Uuid(community.id)],
+            )?)
+            .await?;
+        cleanup
+            .execute(SqlStatement::new(
+                "DELETE FROM drift_communities WHERE id = $1",
+                vec![SqlValue::Uuid(community.id)],
+            )?)
+            .await?;
+        cleanup
+            .execute(SqlStatement::new(
+                "DELETE FROM drift_accounts WHERE id IN ($1, $2)",
+                vec![SqlValue::Uuid(owner_id), SqlValue::Uuid(member_id)],
+            )?)
+            .await?;
         cleanup.commit().await?;
         Ok(())
     }
-
 }
