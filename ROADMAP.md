@@ -16,4 +16,4 @@ Phase 01 remains open until the dependency checksum discrepancy is resolved from
 
 ## Phase 02 completion gate
 
-Phase 02 remains open until formatting, Clippy, workspace tests, PostgreSQL migration and transaction integration tests, startup/shutdown behavior, and the acceptance report all pass in CI.
+Phase 02's implementation and CI/PostgreSQL verification gate passed before merge to main. Additional production hardening remains tracked in its acceptance report.
