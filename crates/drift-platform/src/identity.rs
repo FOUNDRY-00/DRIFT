@@ -634,6 +634,33 @@ mod tests {
             registered.account
         );
 
+        let mut storage_check = database.begin().await?;
+        let stored_account = storage_check
+            .fetch_optional_json(SqlStatement::new(
+                "SELECT jsonb_build_object('password_hash', password_hash) \
+                 FROM drift_accounts WHERE id = $1",
+                vec![SqlValue::Uuid(account_id)],
+            )?)
+            .await?;
+        let stored_hash = stored_account
+            .and_then(|value| value.get("password_hash").and_then(Value::as_str).map(str::to_owned));
+        assert!(stored_hash.is_some_and(|hash| hash.starts_with("$argon2id$")));
+        let token_hash = token_digest(&registered.access_token)?;
+        let stored_session = storage_check
+            .fetch_optional_json(SqlStatement::new(
+                "SELECT jsonb_build_object('digest', encode(token_hash, 'hex')) \
+                 FROM drift_sessions WHERE token_hash = $1",
+                vec![SqlValue::Bytes(token_hash)],
+            )?)
+            .await?;
+        assert!(stored_session.is_some());
+        storage_check.rollback().await?;
+
+        let duplicate = service
+            .register(&email, "Duplicate Account", initial_password)
+            .await;
+        assert!(matches!(duplicate, Err(IdentityError::EmailAlreadyRegistered)));
+
         let logged_in = service.login(&email, initial_password).await?;
         assert_eq!(logged_in.account.id, account_id);
         assert!(service.login(&email, "incorrect-password").await.is_err());
@@ -658,6 +685,21 @@ mod tests {
         let replacement = service
             .login(&email, "replacement-password-is-long")
             .await?;
+        let expiring = service
+            .login(&email, "replacement-password-is-long")
+            .await?;
+        let expiring_digest = token_digest(&expiring.access_token)?;
+        let mut expire_session = database.begin().await?;
+        expire_session
+            .execute(SqlStatement::new(
+                "UPDATE drift_sessions SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second' \
+                 WHERE token_hash = $1",
+                vec![SqlValue::Bytes(expiring_digest)],
+            )?)
+            .await?;
+        expire_session.commit().await?;
+        assert!(service.authenticate(&expiring.access_token).await.is_err());
+
         service.logout(&replacement.access_token).await?;
         assert!(
             service
