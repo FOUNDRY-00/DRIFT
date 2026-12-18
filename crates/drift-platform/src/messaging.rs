@@ -136,7 +136,9 @@ impl MessageService {
             vec![
                 SqlValue::Uuid(id), SqlValue::Uuid(channel.community_id), SqlValue::Uuid(channel_id),
                 SqlValue::Uuid(account_id), SqlValue::Uuid(client_nonce),
-                reply_to_id.map_or(SqlValue::Text(String::new()), SqlValue::Uuid), SqlValue::Text(content.clone()), SqlValue::Bytes(fingerprint.to_vec()),
+                SqlValue::Text(reply_to_id.map_or_else(String::new, |value| value.to_string())),
+                SqlValue::Text(content.clone()),
+                SqlValue::Bytes(fingerprint.to_vec()),
             ],
         )?).await?;
         let (row, created) = if let Some(row) = row {
