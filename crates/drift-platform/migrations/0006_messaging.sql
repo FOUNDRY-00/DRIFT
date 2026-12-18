@@ -5,6 +5,7 @@ CREATE TABLE drift_messages (
     channel_id UUID NOT NULL,
     author_id UUID NOT NULL REFERENCES drift_accounts(id) ON DELETE RESTRICT,
     client_nonce UUID NOT NULL,
+    idempotency_fingerprint BYTEA NOT NULL,
     reply_to_id UUID,
     content TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -16,6 +17,8 @@ CREATE TABLE drift_messages (
     CONSTRAINT drift_messages_reply_same_channel_fk
         FOREIGN KEY (community_id, channel_id, reply_to_id)
         REFERENCES drift_messages (community_id, channel_id, id) ON DELETE CASCADE,
+    CONSTRAINT drift_messages_idempotency_fingerprint_length
+        CHECK (octet_length(idempotency_fingerprint) = 32),
     CONSTRAINT drift_messages_content_length
         CHECK (char_length(content) <= 4000),
     CONSTRAINT drift_messages_deleted_content
