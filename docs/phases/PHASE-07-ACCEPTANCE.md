@@ -52,7 +52,13 @@ All endpoints require a valid bearer session. Timeline page size is 1–100 (def
 
 ## Verification status
 
-**Pending final-head verification.** This report must be updated with actual CI evidence after formatting, Clippy, workspace tests, and PostgreSQL integration tests pass.
+**Passed on commit 9d9a93afe120c0890f35c4bc48c8e3d937114bc5.** CI run: https://github.com/FOUNDRY-00/DRIFT/actions/runs/50331898136
+
+- Formatting: passed.
+- Clippy: passed.
+- Workspace tests: 39 passed, 6 intentionally ignored in the normal workspace run.
+- PostgreSQL integration suite: 6 passed, including the Phase 07 messaging lifecycle scenario and migration/transaction checks.
+- No failed tests. No production deployment is claimed.
 
 Required commands:
 
