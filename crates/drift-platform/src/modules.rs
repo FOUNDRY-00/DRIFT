@@ -13,6 +13,8 @@ use crate::{
     health::HealthService,
     identity::IdentityService,
     messaging::MessageService,
+    notifications::NotificationService,
+    notifications::NotificationService,
     persistence::DatabaseHandle,
     profiles::ProfileService,
 };
@@ -374,6 +376,22 @@ impl PlatformModule for MessagingModule {
     async fn stop(&self, _context: &ModuleContext) -> Result<(), ModuleError> {
         Ok(())
     }
+}
+
+/// Notifications module that publishes the durable recipient inbox service.
+pub struct NotificationsModule;
+
+#[async_trait]
+impl PlatformModule for NotificationsModule {
+    fn name(&self) -> &'static str { "notifications" }
+    fn dependencies(&self) -> &'static [&'static str] { &["messaging"] }
+    async fn register(&self, context: &ModuleContext) -> Result<(), ModuleError> {
+        let database = context.services.resolve::<DatabaseHandle>()?;
+        context.services.register(NotificationService::new(Arc::clone(&database.0)))?;
+        Ok(())
+    }
+    async fn start(&self, _context: &ModuleContext) -> Result<(), ModuleError> { Ok(()) }
+    async fn stop(&self, _context: &ModuleContext) -> Result<(), ModuleError> { Ok(()) }
 }
 
 /// Communities module that publishes the workspace and membership service.
