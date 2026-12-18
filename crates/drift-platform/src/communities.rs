@@ -707,7 +707,7 @@ fn validate_username_lookup(input: &str) -> Result<String, CommunityError> {
     Ok(value)
 }
 
-async fn map_conflict<T>(result: Result<T, DatabaseError>) -> Result<T, CommunityError> {
+fn map_conflict<T>(result: Result<T, DatabaseError>) -> Result<T, CommunityError> {
     result.map_err(|error| match &error {
         DatabaseError::Driver(driver)
             if driver.as_database_error().is_some_and(|database| database.code().as_deref() == Some("23505")) =>
@@ -776,6 +776,7 @@ mod tests {
         let private = service.create(owner_id, "Private Lab", "private-lab", "", CommunityVisibility::Private).await?;
         assert!(matches!(service.get(invitee_id, "private-lab").await, Err(CommunityError::NotFound)));
         let invitation = service.invite(owner_id, "private-lab", &invitee_username).await?;
+        assert_eq!(invitation.community_id, private.id);
         assert_eq!(invitation.invitee_username, invitee_username);
         assert_eq!(service.invitations(invitee_id).await?.len(), 1);
         service.respond_invitation(invitee_id, invitation.id, true).await?;
