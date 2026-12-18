@@ -15,7 +15,7 @@ CREATE TABLE drift_messages (
         REFERENCES drift_channels (community_id, id) ON DELETE CASCADE,
     CONSTRAINT drift_messages_reply_same_channel_fk
         FOREIGN KEY (community_id, channel_id, reply_to_id)
-        REFERENCES drift_messages (community_id, channel_id, id) ON DELETE RESTRICT,
+        REFERENCES drift_messages (community_id, channel_id, id) ON DELETE CASCADE,
     CONSTRAINT drift_messages_content_length
         CHECK (char_length(content) <= 4000),
     CONSTRAINT drift_messages_deleted_content
