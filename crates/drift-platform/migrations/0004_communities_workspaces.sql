@@ -38,6 +38,10 @@ CREATE TABLE drift_community_members (
     PRIMARY KEY (community_id, account_id)
 );
 
+CREATE UNIQUE INDEX drift_community_members_one_owner
+    ON drift_community_members (community_id)
+    WHERE role = 'owner';
+
 CREATE INDEX drift_community_members_account
     ON drift_community_members (account_id, joined_at DESC);
 CREATE INDEX drift_community_members_role
