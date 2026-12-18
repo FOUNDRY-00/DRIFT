@@ -122,6 +122,7 @@ CREATE TABLE drift_community_audit_events (
         'community.invitation.accepted',
         'community.invitation.declined',
         'community.invitation.revoked',
+        'community.invitation.expired',
         'community.ownership.transferred',
         'community.archived',
         'community.restored',
