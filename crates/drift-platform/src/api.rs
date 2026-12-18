@@ -233,7 +233,7 @@ impl IntoResponse for ProfileApiError {
                 "the requested relationship operation is not permitted",
             ),
             Self::Profile(ProfileError::Database(_))
-            | Self::Profile(ProfileError::InvalidStoredData) => {
+            | Self::Profile(ProfileError::InvalidStoredData(_)) => {
                 tracing::error!("user profile operation failed internally");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
