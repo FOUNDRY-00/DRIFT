@@ -585,13 +585,16 @@ impl ChannelService {
         let target = tx.fetch_optional_json(SqlStatement::new("SELECT jsonb_build_object('id', a.id) FROM drift_accounts a JOIN drift_profiles p ON p.account_id = a.id WHERE p.username = $1 AND a.status = 'active'", vec![SqlValue::Text(username.to_owned())])?).await?.ok_or(ChannelError::NotFound)?;
         let target_id = uuid_field(&target, "id")?;
         if target_id == community.owner_id { return Err(ChannelError::Conflict); }
+        self.require_member_hierarchy(&mut *tx, community.id, actor_id, target_id).await?;
         let role = tx.fetch_optional_json(SqlStatement::new("SELECT jsonb_build_object('id', id, 'permissions', permissions, 'position', position, 'is_default', is_default) FROM drift_community_roles WHERE id = $1 AND community_id = $2", vec![SqlValue::Uuid(role_id), SqlValue::Uuid(community.id)])?).await?.ok_or(ChannelError::NotFound)?;
         if bool_field(&role, "is_default")? { return Err(ChannelError::InvalidInput("the @everyone role is implicit and cannot be assigned")); }
         self.require_role_authority(&mut *tx, community.id, actor_id, role_id).await?;
         let authority = self.role_authority(&mut *tx, community.id, actor_id).await?;
         if !authority.owner && (i64_field(&role, "permissions")? & !authority.permissions != 0 || i64_field(&role, "permissions")? & ADMINISTRATOR != 0) { return Err(ChannelError::Forbidden); }
+        let member_exists = tx.fetch_optional_json(SqlStatement::new("SELECT jsonb_build_object('account_id', account_id) FROM drift_community_members WHERE community_id = $1 AND account_id = $2", vec![SqlValue::Uuid(community.id), SqlValue::Uuid(target_id)])?).await?.is_some();
+        if !member_exists { return Err(ChannelError::NotFound); }
         let inserted = tx.execute(SqlStatement::new("INSERT INTO drift_member_roles (community_id, account_id, role_id) SELECT $1, $2, $3 WHERE EXISTS (SELECT 1 FROM drift_community_members WHERE community_id = $1 AND account_id = $2) ON CONFLICT DO NOTHING", vec![SqlValue::Uuid(community.id), SqlValue::Uuid(target_id), SqlValue::Uuid(role_id)])?).await?;
-        if inserted == 0 { return Err(ChannelError::NotFound); }
+        if inserted == 0 { return Err(ChannelError::Conflict); }
         record_audit(&mut *tx, community.id, actor_id, "role.assigned", json!({"role_id": role_id, "account_id": target_id})).await?;
         tx.commit().await?;
         Ok(())
@@ -605,6 +608,7 @@ impl ChannelService {
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_ROLES).await?;
         let target = tx.fetch_optional_json(SqlStatement::new("SELECT jsonb_build_object('id', a.id) FROM drift_accounts a JOIN drift_profiles p ON p.account_id = a.id WHERE p.username = $1 AND a.status = 'active'", vec![SqlValue::Text(username.to_owned())])?).await?.ok_or(ChannelError::NotFound)?;
         let target_id = uuid_field(&target, "id")?;
+        self.require_member_hierarchy(&mut *tx, community.id, actor_id, target_id).await?;
         self.require_role_authority(&mut *tx, community.id, actor_id, role_id).await?;
         let changed = tx.execute(SqlStatement::new("DELETE FROM drift_member_roles WHERE community_id = $1 AND account_id = $2 AND role_id = $3", vec![SqlValue::Uuid(community.id), SqlValue::Uuid(target_id), SqlValue::Uuid(role_id)])?).await?;
         if changed == 0 { return Err(ChannelError::NotFound); }
@@ -694,6 +698,19 @@ impl ChannelService {
             max_position: i64_field(&row, "max_position")?.try_into().map_err(|_| ChannelError::InvalidStoredData("role hierarchy position overflow".into()))?,
             permissions: i64_field(&row, "permissions")?,
         })
+    }
+
+    async fn require_member_hierarchy(&self, tx: &mut dyn DatabaseTransaction, community_id: Uuid, actor_id: Uuid, target_id: Uuid) -> Result<(), ChannelError> {
+        let authority = self.role_authority(tx, community_id, actor_id).await?;
+        if authority.owner { return Ok(()); }
+        let target = tx.fetch_optional_json(SqlStatement::new(
+            "SELECT jsonb_build_object('max_position', COALESCE(max(r.position), 0)) FROM drift_community_members cm LEFT JOIN drift_community_roles r ON r.community_id = cm.community_id AND (r.is_default OR EXISTS (SELECT 1 FROM drift_member_roles mr WHERE mr.community_id = cm.community_id AND mr.account_id = cm.account_id AND mr.role_id = r.id)) WHERE cm.community_id = $1 AND cm.account_id = $2 GROUP BY cm.account_id",
+            vec![SqlValue::Uuid(community_id), SqlValue::Uuid(target_id)],
+        )?).await?.ok_or(ChannelError::NotFound)?;
+        if i64_field(&target, "max_position")? >= i64::from(authority.max_position) {
+            return Err(ChannelError::Forbidden);
+        }
+        Ok(())
     }
 
     async fn require_role_authority(&self, tx: &mut dyn DatabaseTransaction, community_id: Uuid, actor_id: Uuid, role_id: Uuid) -> Result<(), ChannelError> {
