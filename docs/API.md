@@ -221,7 +221,7 @@ Channel create/update JSON fields: `name`, `topic`, `kind` (`text`, `announcemen
 | MANAGE_COMMUNITY | 256 |
 | INVITE_MEMBERS | 512 |
 | VIEW_AUDIT_LOG | 1024 |
-| ADMINISTRATOR | 1152921504606846976 |
+| ADMINISTRATOR | 2048 |
 
 Every workspace has an immutable `@everyone` baseline role. New members inherit it without a separate assignment. Existing Phase 05 administrators receive a community-scoped Administrators role; the existing owner/admin/member membership model remains compatible. Owners bypass permission checks. Only owners may create or grant the `ADMINISTRATOR` bit. Non-owners with `MANAGE_ROLES` may manage only roles below their highest assigned role and cannot grant permissions they do not themselves hold.
 
