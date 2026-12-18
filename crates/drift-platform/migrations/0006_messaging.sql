@@ -3,7 +3,7 @@ CREATE TABLE drift_messages (
     id UUID PRIMARY KEY,
     community_id UUID NOT NULL,
     channel_id UUID NOT NULL,
-    author_id UUID NOT NULL,
+    author_id UUID NOT NULL REFERENCES drift_accounts(id) ON DELETE RESTRICT,
     client_nonce UUID NOT NULL,
     reply_to_id UUID,
     content TEXT NOT NULL,
@@ -13,9 +13,6 @@ CREATE TABLE drift_messages (
     CONSTRAINT drift_messages_channel_fk
         FOREIGN KEY (community_id, channel_id)
         REFERENCES drift_channels (community_id, id) ON DELETE CASCADE,
-    CONSTRAINT drift_messages_author_membership_fk
-        FOREIGN KEY (community_id, author_id)
-        REFERENCES drift_community_members (community_id, account_id) ON DELETE RESTRICT,
     CONSTRAINT drift_messages_reply_same_channel_fk
         FOREIGN KEY (community_id, channel_id, reply_to_id)
         REFERENCES drift_messages (community_id, channel_id, id) ON DELETE RESTRICT,
