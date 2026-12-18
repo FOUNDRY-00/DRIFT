@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::persistence::{Database, DatabaseError, DatabaseTransaction, SqlStatement, SqlValue};
@@ -28,6 +29,7 @@ const MAX_EMAIL_BYTES: usize = 254;
 const ARGON_MEMORY_KIB: u32 = 19_456;
 const ARGON_ITERATIONS: u32 = 2;
 const ARGON_LANES: u32 = 1;
+const MAX_CONCURRENT_PASSWORD_OPERATIONS: usize = 4;
 
 /// Public account data. Credential material is intentionally absent.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -84,6 +86,7 @@ pub enum IdentityError {
 /// Identity application service backed by the platform database contract.
 pub struct IdentityService {
     database: Arc<dyn Database>,
+    password_work: Arc<Semaphore>,
 }
 
 impl IdentityService {
@@ -93,7 +96,40 @@ impl IdentityService {
         // Initialize the dummy verifier during startup so the first unknown
         // account lookup does not incur an extra one-time hash-generation cost.
         let _ = dummy_password_hash();
-        Self { database }
+        Self {
+            database,
+            password_work: Arc::new(Semaphore::new(MAX_CONCURRENT_PASSWORD_OPERATIONS)),
+        }
+    }
+
+    async fn hash_password(&self, password: String) -> Result<String, IdentityError> {
+        let permit = Arc::clone(&self.password_work)
+            .acquire_owned()
+            .await
+            .map_err(|_| IdentityError::WorkerFailure)?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            hash_password_sync(password.as_bytes())
+        })
+        .await
+        .map_err(|_| IdentityError::WorkerFailure)?
+    }
+
+    async fn verify_password(
+        &self,
+        password: String,
+        encoded_hash: String,
+    ) -> Result<bool, IdentityError> {
+        let permit = Arc::clone(&self.password_work)
+            .acquire_owned()
+            .await
+            .map_err(|_| IdentityError::WorkerFailure)?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            verify_password_sync(password.as_bytes(), &encoded_hash)
+        })
+        .await
+        .map_err(|_| IdentityError::WorkerFailure)?
     }
 
     /// Create an account and its first session atomically.
@@ -114,10 +150,7 @@ impl IdentityService {
         let display_name = validate_display_name(display_name)?;
         validate_password(password)?;
 
-        let password = password.to_owned();
-        let password_hash = tokio::task::spawn_blocking(move || hash_password_sync(password.as_bytes()))
-            .await
-            .map_err(|_| IdentityError::WorkerFailure)??;
+        let password_hash = self.hash_password(password.to_owned()).await?;
 
         let account_id = Uuid::new_v4();
         let account_statement = SqlStatement::new(
@@ -185,24 +218,17 @@ impl IdentityService {
 
         let Some(stored) = stored else {
             let dummy = dummy_password_hash()?.to_owned();
-            let candidate = password.to_owned();
-            tokio::task::spawn_blocking(move || {
-                let _ = verify_password_sync(candidate.as_bytes(), &dummy);
-            })
-            .await
-            .map_err(|_| IdentityError::WorkerFailure)?;
+            let _ = self
+                .verify_password(password.to_owned(), dummy)
+                .await?;
             return Err(IdentityError::InvalidCredentials);
         };
 
         let stored: StoredAccount =
             serde_json::from_value(stored).map_err(|_| IdentityError::PasswordProcessing)?;
-        let candidate = password.to_owned();
-        let encoded_hash = stored.password_hash.clone();
-        let valid = tokio::task::spawn_blocking(move || {
-            verify_password_sync(candidate.as_bytes(), &encoded_hash)
-        })
-        .await
-        .map_err(|_| IdentityError::WorkerFailure)??;
+        let valid = self
+            .verify_password(password.to_owned(), stored.password_hash.clone())
+            .await?;
 
         if !valid || stored.status != "active" {
             return Err(IdentityError::InvalidCredentials);
@@ -314,21 +340,14 @@ impl IdentityService {
             .ok_or(IdentityError::PasswordProcessing)?
             .to_owned();
 
-        let current = current_password.to_owned();
-        let verification_hash = stored_hash.clone();
-        let valid = tokio::task::spawn_blocking(move || {
-            verify_password_sync(current.as_bytes(), &verification_hash)
-        })
-        .await
-        .map_err(|_| IdentityError::WorkerFailure)??;
+        let valid = self
+            .verify_password(current_password.to_owned(), stored_hash.clone())
+            .await?;
         if !valid {
             return Err(IdentityError::InvalidCredentials);
         }
 
-        let new_password = new_password.to_owned();
-        let new_hash = tokio::task::spawn_blocking(move || hash_password_sync(new_password.as_bytes()))
-            .await
-            .map_err(|_| IdentityError::WorkerFailure)??;
+        let new_hash = self.hash_password(new_password.to_owned()).await?;
 
         let mut transaction = self.database.begin().await?;
         let changed = transaction
