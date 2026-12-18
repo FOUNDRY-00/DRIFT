@@ -15,7 +15,7 @@ Phase 04 introduces user-facing profile data, relationship state, privacy prefer
 4. Model contact requests as directional rows with pending/accepted/declined states. Accepted relationships are mutual regardless of row direction.
 5. Serialize two-account relationship mutations by locking account rows in ascending UUID order. This gives block and request operations a consistent lock order.
 6. Blocking is directional, but profile/presence privacy treats a block in either direction as a visibility boundary. Creating a block removes both-direction requests and accepted relationships atomically.
-7. Store profile visibility, contact-request policy, online visibility, and activity visibility separately from user client preferences.
+7. Store profile visibility, contact-request policy, online visibility, and activity visibility separately from user client preferences. Defaults are friends-only profile visibility and hidden online/activity status; users explicitly opt into broader exposure.
 8. Store preferences as typed columns rather than arbitrary JSON so validation and future migrations remain explicit.
 9. Represent online/idle/DND as PostgreSQL leases with a 90-second expiry. Offline removes the lease. Phase 08 owns realtime fan-out and multi-node synchronization.
 10. Phase 04 stores only an optional validated HTTPS avatar URL. DRIFT does not fetch/proxy it; Phase 10 owns binary upload, media scanning, storage and signed delivery.
