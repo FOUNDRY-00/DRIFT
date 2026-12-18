@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Path, Request, State},
+    extract::{DefaultBodyLimit, Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -15,6 +15,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
+    communities::{Community, CommunityError, CommunityInvitation, CommunityMember, CommunityService, CommunityVisibility},
     events::EventBus,
     health::HealthService,
     identity::{Account, AuthSession, IdentityError, IdentityService},
@@ -50,6 +51,7 @@ struct ApiState {
     health: std::sync::Arc<HealthService>,
     identity: std::sync::Arc<IdentityService>,
     profiles: std::sync::Arc<ProfileService>,
+    communities: std::sync::Arc<CommunityService>,
 }
 
 /// Construct the API router with health, account, authentication, and lifecycle routes.
@@ -59,6 +61,7 @@ pub fn router(
     events: EventBus,
     identity: std::sync::Arc<IdentityService>,
     profiles: std::sync::Arc<ProfileService>,
+    communities: std::sync::Arc<CommunityService>,
 ) -> Router {
     Router::new()
         .route("/api/v1/health/live", get(liveness))
@@ -109,10 +112,26 @@ pub fn router(
             "/api/v1/relationships/blocks/{username}",
             axum::routing::put(block_user).delete(unblock_user),
         )
+        .route("/api/v1/communities", post(create_community))
+        .route("/api/v1/communities/mine", get(my_communities))
+        .route("/api/v1/communities/discover", get(discover_communities))
+        .route("/api/v1/communities/invitations", get(my_community_invitations))
+        .route("/api/v1/communities/invitations/{invitation_id}/accept", post(accept_community_invitation))
+        .route("/api/v1/communities/invitations/{invitation_id}/decline", post(decline_community_invitation))
+        .route("/api/v1/communities/{slug}", get(get_community).put(update_community).delete(delete_community))
+        .route("/api/v1/communities/{slug}/members", get(community_members))
+        .route("/api/v1/communities/{slug}/members/{username}", axum::routing::delete(remove_community_member))
+        .route("/api/v1/communities/{slug}/join", post(join_community))
+        .route("/api/v1/communities/{slug}/membership", axum::routing::delete(leave_community))
+        .route("/api/v1/communities/{slug}/invitations", post(invite_to_community))
+        .route("/api/v1/communities/{slug}/ownership", axum::routing::put(transfer_community_ownership))
+        .route("/api/v1/communities/{slug}/archive", post(archive_community))
+        .route("/api/v1/communities/{slug}/restore", post(restore_community))
         .with_state(ApiState {
             health,
             identity,
             profiles,
+            communities,
         })
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(events, request_lifecycle))
@@ -565,6 +584,258 @@ async fn get_presence(
         .await
         .map(Json)
         .map_err(Into::into)
+}
+
+
+#[derive(Debug, Deserialize)]
+struct CreateCommunityRequest {
+    name: String,
+    slug: String,
+    description: String,
+    visibility: CommunityVisibility,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateCommunityRequest {
+    name: String,
+    description: String,
+    visibility: CommunityVisibility,
+}
+
+#[derive(Debug, Deserialize)]
+struct CommunityUsernameRequest {
+    username: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct CommunityDiscoveryQuery {
+    q: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+enum CommunityApiError {
+    Unauthorized,
+    Community(CommunityError),
+}
+
+impl From<CommunityError> for CommunityApiError {
+    fn from(error: CommunityError) -> Self {
+        Self::Community(error)
+    }
+}
+
+impl IntoResponse for CommunityApiError {
+    fn into_response(self) -> Response {
+        let (status, code, message) = match self {
+            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "invalid_session", "session is invalid or expired"),
+            Self::Community(CommunityError::InvalidInput(message)) => (StatusCode::BAD_REQUEST, "invalid_request", message),
+            Self::Community(CommunityError::NotFound) => (StatusCode::NOT_FOUND, "not_found", "community resource was not found"),
+            Self::Community(CommunityError::Forbidden) => (StatusCode::FORBIDDEN, "forbidden", "community operation is not permitted"),
+            Self::Community(CommunityError::Conflict) => (StatusCode::CONFLICT, "community_conflict", "community state conflicts with the requested operation"),
+            Self::Community(CommunityError::Database(_) | CommunityError::InvalidStoredData(_)) => {
+                tracing::error!("community operation failed internally");
+                (StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "the request could not be completed")
+            }
+        };
+        (status, Json(json!({ "error": { "code": code, "message": message } }))).into_response()
+    }
+}
+
+async fn create_community(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateCommunityRequest>,
+) -> Result<(StatusCode, Json<Community>), CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    let community = state.communities.create(account.id, &request.name, &request.slug, &request.description, request.visibility).await?;
+    Ok((StatusCode::CREATED, Json(community)))
+}
+
+async fn my_communities(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<Community>>, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    Ok(Json(state.communities.my_communities(account.id).await?))
+}
+
+async fn discover_communities(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Query(query): Query<CommunityDiscoveryQuery>,
+) -> Result<Json<Vec<Community>>, CommunityApiError> {
+    let _account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    Ok(Json(state.communities.discover(query.q.as_deref(), query.limit.unwrap_or(20), query.offset.unwrap_or(0)).await?))
+}
+
+async fn get_community(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Result<Json<Community>, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    Ok(Json(state.communities.get(account.id, &slug).await?))
+}
+
+async fn update_community(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+    Json(request): Json<UpdateCommunityRequest>,
+) -> Result<Json<Community>, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    Ok(Json(state.communities.update_settings(account.id, &slug, &request.name, &request.description, request.visibility).await?))
+}
+
+async fn community_members(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Result<Json<Vec<CommunityMember>>, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    Ok(Json(state.communities.members(account.id, &slug).await?))
+}
+
+async fn join_community(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Result<StatusCode, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    state.communities.join(account.id, &slug).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn leave_community(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Result<StatusCode, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    state.communities.leave(account.id, &slug).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn invite_to_community(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+    Json(request): Json<CommunityUsernameRequest>,
+) -> Result<(StatusCode, Json<CommunityInvitation>), CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    let invitation = state.communities.invite(account.id, &slug, &request.username).await?;
+    Ok((StatusCode::CREATED, Json(invitation)))
+}
+
+async fn my_community_invitations(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<CommunityInvitation>>, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    Ok(Json(state.communities.invitations(account.id).await?))
+}
+
+async fn accept_community_invitation(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(invitation_id): Path<Uuid>,
+) -> Result<StatusCode, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    state.communities.respond_invitation(account.id, invitation_id, true).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn decline_community_invitation(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(invitation_id): Path<Uuid>,
+) -> Result<StatusCode, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    state.communities.respond_invitation(account.id, invitation_id, false).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn transfer_community_ownership(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+    Json(request): Json<CommunityUsernameRequest>,
+) -> Result<Json<Community>, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    Ok(Json(state.communities.transfer_ownership(account.id, &slug, &request.username).await?))
+}
+
+async fn remove_community_member(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, username)): Path<(String, String)>,
+) -> Result<StatusCode, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    state.communities.remove_member(account.id, &slug, &username).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn archive_community(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Result<Json<Community>, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    Ok(Json(state.communities.archive(account.id, &slug).await?))
+}
+
+async fn restore_community(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Result<Json<Community>, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    Ok(Json(state.communities.restore(account.id, &slug).await?))
+}
+
+async fn delete_community(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Result<StatusCode, CommunityApiError> {
+    let account = state.identity
+        .authenticate(bearer_token(&headers).map_err(|_| CommunityApiError::Unauthorized)?)
+        .await.map_err(|_| CommunityApiError::Unauthorized)?;
+    state.communities.delete(account.id, &slug).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 struct ApiError(IdentityError);
