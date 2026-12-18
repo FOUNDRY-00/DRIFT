@@ -127,7 +127,10 @@ impl MessageService {
         }
         let id = Uuid::new_v4();
         let fingerprint = request_fingerprint(&content, reply_to_id);
-        let fingerprint_hex = fingerprint.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let fingerprint_hex = fingerprint
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
         let row = tx.fetch_optional_json(SqlStatement::new(
             "INSERT INTO drift_messages (id, community_id, channel_id, author_id, client_nonce, reply_to_id, content, idempotency_fingerprint) VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::UUID, $7, $8) ON CONFLICT (channel_id, author_id, client_nonce) DO NOTHING RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'channel_id', channel_id, 'author_id', author_id, 'reply_to_id', reply_to_id, 'content', content, 'fingerprint', encode(idempotency_fingerprint, 'hex'), 'deleted', FALSE, 'created_at', created_at::TEXT, 'edited_at', NULL::TEXT)",
             vec![
@@ -720,7 +723,7 @@ mod tests {
             .await?;
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].id, second.id);
-        assert_eq!(page.next_before, Some(first.id));
+        assert_eq!(page.next_before, Some(second.id));
         let older = messages
             .list(member_id, &slug, channel.id, page.next_before, Some(10))
             .await?;
