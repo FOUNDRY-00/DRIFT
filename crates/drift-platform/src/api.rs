@@ -4,17 +4,21 @@ use std::time::Instant;
 
 use axum::{
     Json, Router,
-    extract::{Request, State},
-    http::{HeaderValue, StatusCode},
+    extract::{DefaultBodyLimit, Request, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
-    response::Response,
-    routing::get,
+    response::{IntoResponse, Response},
+    routing::{get, post},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::{events::EventBus, health::HealthService};
+use crate::{
+    events::EventBus,
+    health::HealthService,
+    identity::{Account, AuthSession, IdentityError, IdentityService},
+};
 
 /// Current stable HTTP API version.
 pub const API_VERSION: &str = "v1";
@@ -37,30 +41,47 @@ pub struct RequestMetadata {
     pub request_id: Uuid,
 }
 
-/// Construct the API router with health endpoints and lifecycle instrumentation.
-pub fn router(health: std::sync::Arc<HealthService>, events: EventBus) -> Router {
+#[derive(Clone)]
+struct ApiState {
+    health: std::sync::Arc<HealthService>,
+    identity: std::sync::Arc<IdentityService>,
+}
+
+/// Construct the API router with health, account, authentication, and lifecycle routes.
+/// JSON request bodies are capped at 16 KiB before deserialization.
+pub fn router(
+    health: std::sync::Arc<HealthService>,
+    events: EventBus,
+    identity: std::sync::Arc<IdentityService>,
+) -> Router {
     Router::new()
         .route("/api/v1/health/live", get(liveness))
         .route("/api/v1/health/ready", get(readiness))
-        .with_state(health)
+        .route("/api/v1/auth/register", post(register))
+        .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/logout", post(logout))
+        .route("/api/v1/accounts/me", get(current_account))
+        .route("/api/v1/accounts/me/password", post(change_password))
+        .with_state(ApiState { health, identity })
+        .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(events, request_lifecycle))
 }
 
-async fn liveness(State(health): State<std::sync::Arc<HealthService>>) -> Json<HealthResponse> {
+async fn liveness(State(state): State<ApiState>) -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok",
-        service: health.service_name().to_owned(),
+        service: state.health.service_name().to_owned(),
         api_version: API_VERSION,
     })
 }
 
 async fn readiness(
-    State(health): State<std::sync::Arc<HealthService>>,
+    State(state): State<ApiState>,
 ) -> (StatusCode, Json<HealthResponse>) {
-    let ready = health.is_ready().await;
+    let ready = state.health.is_ready().await;
     let response = HealthResponse {
         status: if ready { "ok" } else { "unavailable" },
-        service: health.service_name().to_owned(),
+        service: state.health.service_name().to_owned(),
         api_version: API_VERSION,
     };
     let status = if ready {
@@ -69,6 +90,147 @@ async fn readiness(
         StatusCode::SERVICE_UNAVAILABLE
     };
     (status, Json(response))
+}
+
+
+#[derive(Debug, Deserialize)]
+struct RegisterRequest {
+    email: String,
+    display_name: String,
+    password: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct LoginRequest {
+    email: String,
+    password: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ChangePasswordRequest {
+    current_password: String,
+    new_password: String,
+}
+
+struct ApiError(IdentityError);
+
+impl From<IdentityError> for ApiError {
+    fn from(error: IdentityError) -> Self {
+        Self(error)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, code, message) = match self.0 {
+            IdentityError::InvalidInput(message) => {
+                (StatusCode::BAD_REQUEST, "invalid_request", message)
+            }
+            IdentityError::EmailAlreadyRegistered => (
+                StatusCode::CONFLICT,
+                "account_exists",
+                "an account with this email address already exists",
+            ),
+            IdentityError::InvalidCredentials => (
+                StatusCode::UNAUTHORIZED,
+                "invalid_credentials",
+                "email or password is incorrect",
+            ),
+            IdentityError::InvalidSession => (
+                StatusCode::UNAUTHORIZED,
+                "invalid_session",
+                "session is invalid or expired",
+            ),
+            IdentityError::Database(_)
+            | IdentityError::PasswordProcessing
+            | IdentityError::WorkerFailure => {
+                tracing::error!("identity operation failed internally");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal_error",
+                    "the request could not be completed",
+                )
+            }
+        };
+        (
+            status,
+            Json(json!({
+                "error": {
+                    "code": code,
+                    "message": message
+                }
+            })),
+        )
+            .into_response()
+    }
+}
+
+async fn register(
+    State(state): State<ApiState>,
+    Json(request): Json<RegisterRequest>,
+) -> Result<(StatusCode, Json<AuthSession>), ApiError> {
+    let session = state
+        .identity
+        .register(&request.email, &request.display_name, &request.password)
+        .await?;
+    Ok((StatusCode::CREATED, Json(session)))
+}
+
+async fn login(
+    State(state): State<ApiState>,
+    Json(request): Json<LoginRequest>,
+) -> Result<Json<AuthSession>, ApiError> {
+    let session = state.identity.login(&request.email, &request.password).await?;
+    Ok(Json(session))
+}
+
+async fn logout(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let token = bearer_token(&headers)?;
+    state.identity.logout(token).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn current_account(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Account>, ApiError> {
+    let token = bearer_token(&headers)?;
+    Ok(Json(state.identity.authenticate(token).await?))
+}
+
+async fn change_password(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<ChangePasswordRequest>,
+) -> Result<StatusCode, ApiError> {
+    let token = bearer_token(&headers)?;
+    let account = state.identity.authenticate(token).await?;
+    state
+        .identity
+        .change_password(
+            account.id,
+            &request.current_password,
+            &request.new_password,
+        )
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
+    let value = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| ApiError(IdentityError::InvalidSession))?;
+    let (scheme, token) = value
+        .split_once(' ')
+        .ok_or_else(|| ApiError(IdentityError::InvalidSession))?;
+    if !scheme.eq_ignore_ascii_case("Bearer") || token.is_empty() || token.contains(' ') {
+        return Err(ApiError(IdentityError::InvalidSession));
+    }
+    Ok(token)
 }
 
 async fn request_lifecycle(
@@ -91,6 +253,9 @@ async fn request_lifecycle(
     if let Ok(value) = HeaderValue::try_from(API_VERSION) {
         response.headers_mut().insert("x-drift-api-version", value);
     }
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    response.headers_mut().insert("referrer-policy", HeaderValue::from_static("no-referrer"));
 
     let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     if let Err(error) = events.publish(
@@ -143,7 +308,8 @@ mod tests {
             "test-service",
             Arc::new(TestDatabase { ready: true }),
         ));
-        let app = router(health, EventBus::default());
+        let identity = Arc::new(IdentityService::new(Arc::new(TestDatabase { ready: true })));
+        let app = router(health, EventBus::default(), identity);
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/health/live");
         let response = app.oneshot(request).await;
@@ -168,7 +334,8 @@ mod tests {
             "test-service",
             Arc::new(TestDatabase { ready: false }),
         ));
-        let app = router(health, EventBus::default());
+        let identity = Arc::new(IdentityService::new(Arc::new(TestDatabase { ready: false })));
+        let app = router(health, EventBus::default(), identity);
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/health/ready");
         let response = app.oneshot(request).await;
