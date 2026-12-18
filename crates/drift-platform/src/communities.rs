@@ -333,11 +333,17 @@ impl CommunityService {
         if is_member(&mut *tx, community.id, account_id).await? {
             return Err(CommunityError::Conflict);
         }
-        tx.execute(SqlStatement::new(
-            "INSERT INTO drift_community_members (community_id, account_id, role) \
-             SELECT $1, a.id, 'member' FROM drift_accounts a WHERE a.id = $2 AND a.status = 'active'",
-            vec![SqlValue::Uuid(community.id), SqlValue::Uuid(account_id)],
-        )?).await.map_err(map_conflict)?;
+        let inserted = tx
+            .execute(SqlStatement::new(
+                "INSERT INTO drift_community_members (community_id, account_id, role) \
+                 SELECT $1, a.id, 'member' FROM drift_accounts a WHERE a.id = $2 AND a.status = 'active'",
+                vec![SqlValue::Uuid(community.id), SqlValue::Uuid(account_id)],
+            )?)
+            .await
+            .map_err(map_conflict)?;
+        if inserted != 1 {
+            return Err(CommunityError::NotFound);
+        }
         record_audit(
             &mut *tx,
             community.id,
@@ -562,10 +568,17 @@ impl CommunityService {
                 tx.commit().await?;
                 return Err(CommunityError::Conflict);
             }
-            tx.execute(SqlStatement::new(
-                "INSERT INTO drift_community_members (community_id, account_id, role) VALUES ($1, $2, 'member')",
-                vec![SqlValue::Uuid(community_id), SqlValue::Uuid(account_id)],
-            )?).await.map_err(map_conflict)?;
+            let inserted = tx
+                .execute(SqlStatement::new(
+                    "INSERT INTO drift_community_members (community_id, account_id, role) \
+                     SELECT $1, a.id, 'member' FROM drift_accounts a WHERE a.id = $2 AND a.status = 'active'",
+                    vec![SqlValue::Uuid(community_id), SqlValue::Uuid(account_id)],
+                )?)
+                .await
+                .map_err(map_conflict)?;
+            if inserted != 1 {
+                return Err(CommunityError::NotFound);
+            }
         }
         let status = if accept { "accepted" } else { "declined" };
         tx.execute(SqlStatement::new(
