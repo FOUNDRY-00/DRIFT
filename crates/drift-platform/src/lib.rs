@@ -8,6 +8,7 @@ pub mod events;
 pub mod health;
 pub mod identity;
 pub mod messaging;
+pub mod notifications;
 pub mod modules;
 pub mod persistence;
 pub mod profiles;
