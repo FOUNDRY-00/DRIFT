@@ -8,6 +8,7 @@ pub mod events;
 pub mod health;
 pub mod identity;
 pub mod modules;
+pub mod messaging;
 pub mod persistence;
 pub mod profiles;
 pub mod shutdown;
@@ -29,7 +30,7 @@ use crate::{
     events::EventBus,
     health::HealthService,
     modules::{
-        ChannelModule, CommunitiesModule, CoreModule, IdentityModule, ModuleError, ModuleRegistry,
+        ChannelModule, CommunitiesModule, CoreModule, IdentityModule, MessagingModule, ModuleError, ModuleRegistry,
         UsersModule,
     },
     persistence::{Database, DatabaseError, DatabaseHandle, PgDatabase},
@@ -110,13 +111,15 @@ pub async fn run() -> Result<(), PlatformError> {
     registry.register(Arc::new(UsersModule))?;
     registry.register(Arc::new(CommunitiesModule))?;
     registry.register(Arc::new(ChannelModule))?;
+    registry.register(Arc::new(MessagingModule))?;
     let module_runtime = registry.start_all(context).await?;
     let health = services.resolve::<HealthService>()?;
     let identity = services.resolve::<crate::identity::IdentityService>()?;
     let profiles = services.resolve::<crate::profiles::ProfileService>()?;
     let communities = services.resolve::<crate::communities::CommunityService>()?;
     let channels = services.resolve::<crate::channels::ChannelService>()?;
-    let router = api::router(health, events, identity, profiles, communities, channels);
+    let messages = services.resolve::<crate::messaging::MessageService>()?;
+    let router = api::router(health, events, identity, profiles, communities, channels, messages);
 
     tracing::info!(
         service = %config.service_name,
