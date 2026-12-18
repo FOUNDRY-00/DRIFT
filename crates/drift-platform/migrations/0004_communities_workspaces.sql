@@ -74,7 +74,7 @@ END;
 $$;
 
 CREATE CONSTRAINT TRIGGER drift_communities_owner_membership_check
-AFTER INSERT OR UPDATE OF owner_id ON drift_communities
+AFTER INSERT OR UPDATE ON drift_communities
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION drift_check_community_owner_membership();
 
