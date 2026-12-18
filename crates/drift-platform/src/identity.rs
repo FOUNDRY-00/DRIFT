@@ -699,7 +699,9 @@ mod tests {
         let mut expire_session = database.begin().await?;
         expire_session
             .execute(SqlStatement::new(
-                "UPDATE drift_sessions SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second' \
+                "UPDATE drift_sessions \
+                 SET created_at = CURRENT_TIMESTAMP - INTERVAL '1 day', \
+                     expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second' \
                  WHERE token_hash = $1",
                 vec![SqlValue::Bytes(expiring_digest)],
             )?)
