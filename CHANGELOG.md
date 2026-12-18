@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added Phase 04 user profiles, normalized usernames, profile visibility, and validated avatar references.
+- Added contact requests, friend relationships, blocking, privacy controls, and durable user audit events.
+- Added user preferences and database-backed expiring online/activity presence leases.
+- Added authenticated versioned user and relationship API routes and PostgreSQL integration coverage.
+
 - Added the Phase 02 platform runtime crate and executable.
 - Added typed module registration, dependency ordering, service contracts, and reverse-order shutdown.
 - Added versioned API health endpoints and request correlation middleware.
