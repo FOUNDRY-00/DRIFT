@@ -160,6 +160,9 @@ impl RealtimeHub {
             {
                 return Err(RealtimeError::SessionLimit);
             }
+            if account.sessions.contains_key(&session_id) {
+                return Ok(account.snapshot(account_id));
+            }
             let was_connected = !account.sessions.is_empty();
             account.sessions.insert(session_id, SessionRecord);
             if !was_connected {
@@ -187,6 +190,7 @@ impl RealtimeHub {
         if !account.sessions.contains_key(&session_id) {
             return Err(RealtimeError::SessionNotFound);
         }
+        account.updated_at_ms = unix_time_ms();
         Ok(account.snapshot(account_id))
     }
 
@@ -253,8 +257,9 @@ impl RealtimeHub {
             }
             account.revision = account.revision.saturating_add(1);
             account.updated_at_ms = unix_time_ms();
+            let is_offline = account.sessions.is_empty();
             let snapshot = account.snapshot(account_id);
-            if account.sessions.is_empty() {
+            if is_offline {
                 accounts.remove(&account_id);
             }
             snapshot
