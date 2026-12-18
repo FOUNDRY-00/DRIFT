@@ -1011,8 +1011,16 @@ async fn record_audit(
 }
 
 const RESERVED_USERNAMES: &[&str] = &[
-    "admin", "administrator", "api", "drift", "help", "moderator", "root", "security",
-    "support", "system",
+    "admin",
+    "administrator",
+    "api",
+    "drift",
+    "help",
+    "moderator",
+    "root",
+    "security",
+    "support",
+    "system",
 ];
 
 fn validate_username(input: &str) -> Result<String, ProfileError> {
@@ -1275,7 +1283,10 @@ mod tests {
             alice_profile.avatar_url.as_deref(),
             Some("https://cdn.example.test/alice.webp")
         );
-        assert_eq!(service.presence(alice_id, "alice_drift").await?.state, "offline");
+        assert_eq!(
+            service.presence(alice_id, "alice_drift").await?.state,
+            "offline"
+        );
         assert!(matches!(
             service
                 .update_profile(bob_id, "alice_drift", "Bob", "", None)
@@ -1335,7 +1346,9 @@ mod tests {
         let mut alice_privacy = service.privacy(alice_id).await?;
         alice_privacy.show_online_status = true;
         alice_privacy.show_activity_status = true;
-        service.update_privacy(alice_id, alice_privacy.clone()).await?;
+        service
+            .update_privacy(alice_id, alice_privacy.clone())
+            .await?;
 
         let online = service
             .set_presence(alice_id, "online", Some("Building DRIFT"))
