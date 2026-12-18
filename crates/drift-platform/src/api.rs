@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Request, State},
+    extract::{DefaultBodyLimit, Path, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -18,6 +18,10 @@ use crate::{
     events::EventBus,
     health::HealthService,
     identity::{Account, AuthSession, IdentityError, IdentityService},
+    profiles::{
+        ContactRequestPolicy, Presence, ProfileError, ProfileService, ProfileVisibility,
+        PrivacySettings, RelationshipLists, UserPreferences, UserProfile,
+    },
 };
 
 /// Current stable HTTP API version.
@@ -45,6 +49,7 @@ pub struct RequestMetadata {
 struct ApiState {
     health: std::sync::Arc<HealthService>,
     identity: std::sync::Arc<IdentityService>,
+    profiles: std::sync::Arc<ProfileService>,
 }
 
 /// Construct the API router with health, account, authentication, and lifecycle routes.
@@ -53,6 +58,7 @@ pub fn router(
     health: std::sync::Arc<HealthService>,
     events: EventBus,
     identity: std::sync::Arc<IdentityService>,
+    profiles: std::sync::Arc<ProfileService>,
 ) -> Router {
     Router::new()
         .route("/api/v1/health/live", get(liveness))
@@ -62,7 +68,21 @@ pub fn router(
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/accounts/me", get(current_account))
         .route("/api/v1/accounts/me/password", post(change_password))
-        .with_state(ApiState { health, identity })
+        .route("/api/v1/users/me/profile", get(my_profile).put(update_profile))
+        .route("/api/v1/users/{username}", get(public_profile))
+        .route("/api/v1/users/me/privacy", get(get_privacy).put(update_privacy))
+        .route("/api/v1/users/me/preferences", get(get_preferences).put(update_preferences))
+        .route("/api/v1/users/me/presence", axum::routing::put(update_presence))
+        .route("/api/v1/users/{username}/presence", get(get_presence))
+        .route("/api/v1/relationships", get(get_relationships))
+        .route("/api/v1/relationships/requests", post(send_contact_request))
+        .route("/api/v1/relationships/requests/{username}/accept", post(accept_contact_request))
+        .route("/api/v1/relationships/requests/{username}/decline", post(decline_contact_request))
+        .route("/api/v1/relationships/requests/{username}", axum::routing::delete(cancel_contact_request))
+        .route("/api/v1/relationships/friends/{username}", axum::routing::delete(remove_friend))
+        .route("/api/v1/relationships/blocks", get(list_blocked_users))
+        .route("/api/v1/relationships/blocks/{username}", axum::routing::put(block_user).delete(unblock_user))
+        .with_state(ApiState { health, identity, profiles })
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(events, request_lifecycle))
 }
@@ -107,6 +127,268 @@ struct LoginRequest {
 struct ChangePasswordRequest {
     current_password: String,
     new_password: String,
+}
+
+
+#[derive(Debug, Deserialize)]
+struct UpdateProfileRequest {
+    username: String,
+    display_name: String,
+    bio: String,
+    avatar_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdatePrivacyRequest {
+    profile_visibility: ProfileVisibility,
+    contact_request_policy: ContactRequestPolicy,
+    show_online_status: bool,
+    show_activity_status: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdatePreferencesRequest {
+    locale: String,
+    theme: String,
+    reduce_motion: bool,
+    compact_mode: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct ContactRequestBody {
+    username: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PresenceRequest {
+    state: String,
+    activity: Option<String>,
+}
+
+struct ProfileApiError(ProfileError);
+
+impl From<ProfileError> for ProfileApiError {
+    fn from(error: ProfileError) -> Self {
+        Self(error)
+    }
+}
+
+impl IntoResponse for ProfileApiError {
+    fn into_response(self) -> Response {
+        let (status, code, message) = match self.0 {
+            ProfileError::InvalidInput(message) => (StatusCode::BAD_REQUEST, "invalid_request", message),
+            ProfileError::NotFound => (StatusCode::NOT_FOUND, "not_found", "user or relationship was not found"),
+            ProfileError::UsernameUnavailable => (StatusCode::CONFLICT, "username_unavailable", "username is unavailable"),
+            ProfileError::Conflict => (StatusCode::CONFLICT, "relationship_conflict", "the requested relationship operation is not permitted"),
+            ProfileError::Database(_) => {
+                tracing::error!("user profile operation failed internally");
+                (StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "the request could not be completed")
+            }
+        };
+        (status, Json(json!({ "error": { "code": code, "message": message } }))).into_response()
+    }
+}
+
+async fn my_profile(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<UserProfile>, ApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers)?).await?;
+    state.profiles.my_profile(account.id).await.map(Json).map_err(|error| {
+        tracing::error!(%error, "profile lookup failed");
+        ApiError(IdentityError::PasswordProcessing)
+    })
+}
+
+async fn update_profile(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<UpdateProfileRequest>,
+) -> Result<Json<UserProfile>, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.update_profile(
+        account.id,
+        &request.username,
+        &request.display_name,
+        &request.bio,
+        request.avatar_url.as_deref(),
+    ).await.map(Json).map_err(Into::into)
+}
+
+async fn public_profile(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<Json<UserProfile>, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.public_profile(account.id, &username).await.map(Json).map_err(Into::into)
+}
+
+async fn get_privacy(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<PrivacySettings>, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.privacy(account.id).await.map(Json).map_err(Into::into)
+}
+
+async fn update_privacy(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<UpdatePrivacyRequest>,
+) -> Result<Json<PrivacySettings>, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    let settings = PrivacySettings {
+        profile_visibility: request.profile_visibility,
+        contact_request_policy: request.contact_request_policy,
+        show_online_status: request.show_online_status,
+        show_activity_status: request.show_activity_status,
+    };
+    state.profiles.update_privacy(account.id, settings).await.map(Json).map_err(Into::into)
+}
+
+async fn get_preferences(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<UserPreferences>, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.preferences(account.id).await.map(Json).map_err(Into::into)
+}
+
+async fn update_preferences(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<UpdatePreferencesRequest>,
+) -> Result<Json<UserPreferences>, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    let preferences = UserPreferences {
+        locale: request.locale,
+        theme: request.theme,
+        reduce_motion: request.reduce_motion,
+        compact_mode: request.compact_mode,
+    };
+    state.profiles.update_preferences(account.id, preferences).await.map(Json).map_err(Into::into)
+}
+
+async fn get_relationships(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<RelationshipLists>, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.relationships(account.id).await.map(Json).map_err(Into::into)
+}
+
+async fn send_contact_request(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<ContactRequestBody>,
+) -> Result<StatusCode, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.send_request(account.id, &request.username).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn accept_contact_request(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<StatusCode, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.respond_request(account.id, &username, true).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn decline_contact_request(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<StatusCode, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.respond_request(account.id, &username, false).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn cancel_contact_request(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<StatusCode, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.cancel_request(account.id, &username).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_friend(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<StatusCode, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.remove_friend(account.id, &username).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_blocked_users(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<crate::profiles::RelationshipUser>>, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.blocked_users(account.id).await.map(Json).map_err(Into::into)
+}
+
+async fn block_user(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<StatusCode, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.block_user(account.id, &username).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn unblock_user(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<StatusCode, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.unblock_user(account.id, &username).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn update_presence(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<PresenceRequest>,
+) -> Result<Json<Presence>, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.set_presence(account.id, &request.state, request.activity.as_deref()).await.map(Json).map_err(Into::into)
+}
+
+async fn get_presence(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<Json<Presence>, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.presence(account.id, &username).await.map(Json).map_err(Into::into)
 }
 
 struct ApiError(IdentityError);
@@ -308,8 +590,10 @@ mod tests {
             "test-service",
             Arc::new(TestDatabase { ready: true }),
         ));
-        let identity = Arc::new(IdentityService::new(Arc::new(TestDatabase { ready: true })));
-        let app = router(health, EventBus::default(), identity);
+        let database = Arc::new(TestDatabase { ready: true });
+        let identity = Arc::new(IdentityService::new(database.clone()));
+        let profiles = Arc::new(ProfileService::new(database));
+        let app = router(health, EventBus::default(), identity, profiles);
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/health/live");
         let response = app.oneshot(request).await;
@@ -352,8 +636,9 @@ mod tests {
     async fn protected_account_route_requires_a_bearer_session() {
         let database = Arc::new(TestDatabase { ready: true });
         let health = Arc::new(HealthService::new("test-service", database.clone()));
-        let identity = Arc::new(IdentityService::new(database));
-        let app = router(health, EventBus::default(), identity);
+        let identity = Arc::new(IdentityService::new(database.clone()));
+        let profiles = Arc::new(ProfileService::new(database));
+        let app = router(health, EventBus::default(), identity, profiles);
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/accounts/me");
         let response = app.oneshot(request).await;
