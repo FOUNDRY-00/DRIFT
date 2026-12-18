@@ -909,4 +909,103 @@ mod tests {
         assert!(validate_locale("EN-us").is_err());
         assert!(validate_locale("english").is_err());
     }
+
+    #[tokio::test]
+    #[ignore = "requires PostgreSQL; CI runs this against its PostgreSQL service"]
+    async fn profile_relationship_privacy_preferences_and_presence_are_persisted()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let database_url = std::env::var("DRIFT_TEST_DATABASE_URL")?;
+        let database = Arc::new(crate::persistence::PgDatabase::connect(&database_url).await?);
+        let identity = crate::identity::IdentityService::new(database.clone());
+        let service = ProfileService::new(database.clone());
+
+        let alice_email = format!("phase04-alice-{}@example.test", Uuid::new_v4());
+        let bob_email = format!("phase04-bob-{}@example.test", Uuid::new_v4());
+        let alice = identity.register(&alice_email, "Alice Original", "alice-password-long-enough").await?;
+        let bob = identity.register(&bob_email, "Bob Original", "bob-password-long-enough").await?;
+        let alice_id = alice.account.id;
+        let bob_id = bob.account.id;
+
+        let alice_profile = service.update_profile(
+            alice_id, "Alice_DRIFT", "Alice", "Building a better platform",
+            Some("https://cdn.example.test/alice.webp"),
+        ).await?;
+        let bob_profile = service.update_profile(
+            bob_id, "Bob_DRIFT", "Bob", "Hello from DRIFT", None,
+        ).await?;
+        assert_eq!(alice_profile.username, "alice_drift");
+        assert_eq!(bob_profile.username, "bob_drift");
+        assert_eq!(alice_profile.avatar_url.as_deref(), Some("https://cdn.example.test/alice.webp"));
+
+        let bob_privacy = PrivacySettings {
+            profile_visibility: ProfileVisibility::Public,
+            contact_request_policy: ContactRequestPolicy::None,
+            show_online_status: true,
+            show_activity_status: true,
+        };
+        service.update_privacy(bob_id, bob_privacy.clone()).await?;
+        assert!(matches!(
+            service.send_request(alice_id, "bob_drift").await,
+            Err(ProfileError::Conflict)
+        ));
+        let mut bob_privacy = bob_privacy;
+        bob_privacy.contact_request_policy = ContactRequestPolicy::Everyone;
+        service.update_privacy(bob_id, bob_privacy.clone()).await?;
+
+        service.send_request(alice_id, "bob_drift").await?;
+        let incoming = service.relationships(bob_id).await?;
+        assert_eq!(incoming.incoming_requests.len(), 1);
+        assert_eq!(incoming.incoming_requests[0].username, "alice_drift");
+        service.respond_request(bob_id, "alice_drift", true).await?;
+        assert_eq!(service.relationships(alice_id).await?.friends.len(), 1);
+
+        let preferences = UserPreferences {
+            locale: "en-US".to_owned(),
+            theme: "dark".to_owned(),
+            reduce_motion: true,
+            compact_mode: true,
+        };
+        service.update_preferences(alice_id, preferences.clone()).await?;
+        assert_eq!(service.preferences(alice_id).await?, preferences);
+
+        let online = service.set_presence(alice_id, "online", Some("Building DRIFT")).await?;
+        assert_eq!(online.state, "online");
+        let visible = service.presence(bob_id, "alice_drift").await?;
+        assert_eq!(visible.state, "online");
+        assert_eq!(visible.activity.as_deref(), Some("Building DRIFT"));
+
+        let mut alice_privacy = service.privacy(alice_id).await?;
+        alice_privacy.show_activity_status = false;
+        service.update_privacy(alice_id, alice_privacy).await?;
+        let hidden_activity = service.presence(bob_id, "alice_drift").await?;
+        assert_eq!(hidden_activity.state, "online");
+        assert_eq!(hidden_activity.activity, None);
+
+        service.block_user(bob_id, "alice_drift").await?;
+        assert!(service.public_profile(alice_id, "bob_drift").await.is_err());
+        assert!(service.send_request(alice_id, "bob_drift").await.is_err());
+        assert!(service.relationships(alice_id).await?.friends.is_empty());
+        assert_eq!(service.blocked_users(bob_id).await?.len(), 1);
+        service.unblock_user(bob_id, "alice_drift").await?;
+
+        let mut private_settings = service.privacy(alice_id).await?;
+        private_settings.profile_visibility = ProfileVisibility::Private;
+        service.update_privacy(alice_id, private_settings).await?;
+        assert!(matches!(
+            service.public_profile(bob_id, "alice_drift").await,
+            Err(ProfileError::NotFound)
+        ));
+        assert_eq!(service.public_profile(alice_id, "alice_drift").await?.account_id, alice_id);
+
+        service.set_presence(alice_id, "offline", None).await?;
+        assert_eq!(service.presence(alice_id, "alice_drift").await?.state, "offline");
+
+        let mut cleanup = database.begin().await?;
+        cleanup.execute(SqlStatement::new(
+            "DELETE FROM drift_accounts WHERE id IN ($1, $2)",
+            vec![SqlValue::Uuid(alice_id), SqlValue::Uuid(bob_id)],
+        )?).await?;
+        cleanup.commit().await?;
+        Ok(())
+    }
 }
