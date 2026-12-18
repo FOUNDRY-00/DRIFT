@@ -748,7 +748,7 @@ impl ChannelService {
         let community = community_by_slug(&mut *tx, slug, false).await?;
         require_member(&mut *tx, community.id, account_id).await?;
         let target = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object('id', a.id) FROM drift_accounts a JOIN drift_profiles p ON p.account_id = a.id JOIN drift_community_members cm ON cm.account_id = a.id AND cm.community_id = $2 WHERE p.username = $1 AND a.status = 'active'",
+            "SELECT jsonb_build_object('id', a.id) FROM drift_accounts a JOIN drift_user_profiles p ON p.account_id = a.id JOIN drift_community_members cm ON cm.account_id = a.id AND cm.community_id = $2 WHERE p.username = $1 AND a.status = 'active'",
             vec![SqlValue::Text(username.to_owned()), SqlValue::Uuid(community.id)],
         )?).await?.ok_or(ChannelError::NotFound)?;
         let target_id = uuid_field(&target, "id")?;
@@ -880,7 +880,7 @@ impl ChannelService {
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_ROLES)
             .await?;
-        let target = tx.fetch_optional_json(SqlStatement::new("SELECT jsonb_build_object('id', a.id) FROM drift_accounts a JOIN drift_profiles p ON p.account_id = a.id WHERE p.username = $1 AND a.status = 'active'", vec![SqlValue::Text(username.to_owned())])?).await?.ok_or(ChannelError::NotFound)?;
+        let target = tx.fetch_optional_json(SqlStatement::new("SELECT jsonb_build_object('id', a.id) FROM drift_accounts a JOIN drift_user_profiles p ON p.account_id = a.id WHERE p.username = $1 AND a.status = 'active'", vec![SqlValue::Text(username.to_owned())])?).await?.ok_or(ChannelError::NotFound)?;
         let target_id = uuid_field(&target, "id")?;
         if target_id == community.owner_id {
             return Err(ChannelError::Conflict);
@@ -937,7 +937,7 @@ impl ChannelService {
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_ROLES)
             .await?;
-        let target = tx.fetch_optional_json(SqlStatement::new("SELECT jsonb_build_object('id', a.id) FROM drift_accounts a JOIN drift_profiles p ON p.account_id = a.id WHERE p.username = $1 AND a.status = 'active'", vec![SqlValue::Text(username.to_owned())])?).await?.ok_or(ChannelError::NotFound)?;
+        let target = tx.fetch_optional_json(SqlStatement::new("SELECT jsonb_build_object('id', a.id) FROM drift_accounts a JOIN drift_user_profiles p ON p.account_id = a.id WHERE p.username = $1 AND a.status = 'active'", vec![SqlValue::Text(username.to_owned())])?).await?.ok_or(ChannelError::NotFound)?;
         let target_id = uuid_field(&target, "id")?;
         self.require_member_hierarchy(&mut *tx, community.id, actor_id, target_id)
             .await?;
