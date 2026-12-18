@@ -387,14 +387,6 @@ impl ProfileService {
         let mut tx = self.database.begin().await?;
         lock_accounts(&mut *tx, account_id, target).await?;
         ensure_not_blocked(&mut *tx, account_id, target).await?;
-        let policy = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object('policy', contact_request_policy) \
-             FROM drift_user_privacy_settings WHERE account_id = $1",
-            vec![SqlValue::Uuid(target)],
-        )?).await?.ok_or(ProfileError::NotFound)?;
-        if policy.get("policy").and_then(Value::as_str) == Some("none") {
-            return Err(ProfileError::Conflict);
-        }
         let rows = tx.fetch_all_json(SqlStatement::new(
             "SELECT jsonb_build_object('requester_id', requester_id, 'recipient_id', recipient_id, 'status', status) \
              FROM drift_relationships WHERE \
@@ -418,6 +410,14 @@ impl ProfileService {
                 tx.commit().await?;
                 return Ok(());
             }
+            return Err(ProfileError::Conflict);
+        }
+        let policy = tx.fetch_optional_json(SqlStatement::new(
+            "SELECT jsonb_build_object('policy', contact_request_policy) \
+             FROM drift_user_privacy_settings WHERE account_id = $1",
+            vec![SqlValue::Uuid(target)],
+        )?).await?.ok_or(ProfileError::NotFound)?;
+        if policy.get("policy").and_then(Value::as_str) == Some("none") {
             return Err(ProfileError::Conflict);
         }
         if let Some(row) = outgoing {
@@ -560,7 +560,10 @@ impl ProfileService {
              JOIN drift_accounts a ON a.id = CASE WHEN r.requester_id = $1 THEN r.recipient_id ELSE r.requester_id END \
              JOIN drift_user_profiles p ON p.account_id = a.id \
              WHERE r.status = 'accepted' AND (r.requester_id = $1 OR r.recipient_id = $1) \
-             AND a.status = 'active' ORDER BY p.username",
+             AND a.status = 'active' \
+             AND NOT EXISTS (SELECT 1 FROM drift_user_blocks b WHERE \
+                 (b.blocker_id = $1 AND b.blocked_id = a.id) OR (b.blocker_id = a.id AND b.blocked_id = $1)) \
+             ORDER BY p.username",
             vec![SqlValue::Uuid(account_id)],
         )?).await?;
         let incoming = tx.fetch_all_json(SqlStatement::new(
@@ -569,6 +572,8 @@ impl ProfileService {
              FROM drift_relationships r JOIN drift_accounts a ON a.id = r.requester_id \
              JOIN drift_user_profiles p ON p.account_id = a.id \
              WHERE r.recipient_id = $1 AND r.status = 'pending' AND a.status = 'active' \
+             AND NOT EXISTS (SELECT 1 FROM drift_user_blocks b WHERE \
+                 (b.blocker_id = $1 AND b.blocked_id = a.id) OR (b.blocker_id = a.id AND b.blocked_id = $1)) \
              ORDER BY r.created_at DESC",
             vec![SqlValue::Uuid(account_id)],
         )?).await?;
@@ -578,6 +583,8 @@ impl ProfileService {
              FROM drift_relationships r JOIN drift_accounts a ON a.id = r.recipient_id \
              JOIN drift_user_profiles p ON p.account_id = a.id \
              WHERE r.requester_id = $1 AND r.status = 'pending' AND a.status = 'active' \
+             AND NOT EXISTS (SELECT 1 FROM drift_user_blocks b WHERE \
+                 (b.blocker_id = $1 AND b.blocked_id = a.id) OR (b.blocker_id = a.id AND b.blocked_id = $1)) \
              ORDER BY r.created_at DESC",
             vec![SqlValue::Uuid(account_id)],
         )?).await?;
@@ -973,6 +980,11 @@ mod tests {
         assert_eq!(alice_profile.username, "alice_drift");
         assert_eq!(bob_profile.username, "bob_drift");
         assert_eq!(alice_profile.avatar_url.as_deref(), Some("https://cdn.example.test/alice.webp"));
+        assert!(matches!(
+            service.update_profile(bob_id, "alice_drift", "Bob", "", None).await,
+            Err(ProfileError::UsernameUnavailable)
+        ));
+        assert_eq!(service.my_profile(bob_id).await?.username, "bob_drift");
 
         let bob_privacy = PrivacySettings {
             profile_visibility: ProfileVisibility::Public,
@@ -989,6 +1001,10 @@ mod tests {
         bob_privacy.contact_request_policy = ContactRequestPolicy::Everyone;
         service.update_privacy(bob_id, bob_privacy.clone()).await?;
 
+        service.send_request(alice_id, "bob_drift").await?;
+        assert_eq!(service.relationships(bob_id).await?.incoming_requests.len(), 1);
+        service.respond_request(bob_id, "alice_drift", false).await?;
+        assert!(service.relationships(alice_id).await?.outgoing_requests.is_empty());
         service.send_request(alice_id, "bob_drift").await?;
         let incoming = service.relationships(bob_id).await?;
         assert_eq!(incoming.incoming_requests.len(), 1);
