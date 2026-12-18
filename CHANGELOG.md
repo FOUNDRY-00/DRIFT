@@ -34,3 +34,12 @@
 - Added bounded public discovery, workspace settings, archive/restore, and owner-controlled soft deletion.
 - Added durable transactional community audit events and authenticated versioned API routes.
 - Added PostgreSQL migration, community module, architecture decision, API reference, security documentation, and acceptance criteria.
+
+
+## Unreleased — Phase 06
+
+- Added channel categories and text, announcement, and voice channel metadata with archive/restore lifecycle.
+- Added community-scoped custom roles, inherited @everyone permissions, member role assignments, and role hierarchy checks.
+- Added channel-level allow/deny overrides with non-escalating permission scope and server-side visibility enforcement.
+- Added authenticated channel, category, role, assignment, and override APIs with transactional audit events.
+- Added PostgreSQL schema migration, architecture decision, API reference, security policy, roadmap, and phase acceptance record.

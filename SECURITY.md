@@ -66,3 +66,14 @@ Phase 02 is not an authentication system, authorization engine, secrets manager,
 - Community deletion is soft, owner-only, and requires prior archival. Audit history remains retained; outstanding invitations are revoked.
 - User-controlled names, slugs, descriptions, search terms, and usernames are validated. SQL values are always bound parameters.
 - Phase 05 does not implement channels or granular permission inheritance; Phase 06 must establish those authorization boundaries before channel data is exposed.
+
+
+## Phase 06 channel and role authorization
+
+- Channel/category/role routes require a valid active bearer session. Every data operation resolves the workspace and member's current roles from PostgreSQL.
+- Channel reads require effective `VIEW_CHANNEL`; hidden channels return not-found rather than revealing their existence. The channel route's workspace slug is checked against the channel's owning workspace.
+- Permission inheritance starts with the workspace's immutable `@everyone` role and unions explicitly assigned custom role grants. Workspace owners bypass checks; the legacy Phase 05 administrator membership is mapped to the Administrators permission grant.
+- Channel overrides can change only channel-scoped bits. A permission bit cannot be both allowed and denied in one override. Effective permissions apply explicit denies to inherited grants, then apply explicit role allows.
+- `ADMINISTRATOR` is a distinct high-order permission bit and may only be created or assigned by the workspace owner. Non-owner role managers are constrained by role position and cannot grant permissions they do not possess or mutate higher/equally ranked roles.
+- Role, channel, category, assignment, and override writes lock the workspace row and write audit events in the same transaction. Foreign keys scope assignments to current workspace membership and role ownership; database constraints reject cross-workspace category/override references.
+- Voice channels are metadata and access-control resources only in Phase 06. No voice media transport or message delivery is implied by the metadata APIs.

@@ -7,6 +7,7 @@ use thiserror::Error;
 use tokio::time::timeout;
 
 use crate::{
+    channels::ChannelService,
     communities::CommunityService,
     contracts::{ContractError, ModuleContext},
     health::HealthService,
@@ -302,6 +303,36 @@ impl PlatformModule for IdentityModule {
         context
             .services
             .register(IdentityService::new(Arc::clone(&database.0)))?;
+        Ok(())
+    }
+
+    async fn start(&self, _context: &ModuleContext) -> Result<(), ModuleError> {
+        Ok(())
+    }
+
+    async fn stop(&self, _context: &ModuleContext) -> Result<(), ModuleError> {
+        Ok(())
+    }
+}
+
+/// Channel module that publishes channel, role, and permission services.
+pub struct ChannelModule;
+
+#[async_trait]
+impl PlatformModule for ChannelModule {
+    fn name(&self) -> &'static str {
+        "channels"
+    }
+
+    fn dependencies(&self) -> &'static [&'static str] {
+        &["communities"]
+    }
+
+    async fn register(&self, context: &ModuleContext) -> Result<(), ModuleError> {
+        let database = context.services.resolve::<DatabaseHandle>()?;
+        context
+            .services
+            .register(ChannelService::new(Arc::clone(&database.0)))?;
         Ok(())
     }
 

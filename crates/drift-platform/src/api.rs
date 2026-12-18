@@ -15,6 +15,10 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
+    channels::{
+        Channel, ChannelCategory, ChannelError, ChannelKind, ChannelService, CommunityRole,
+        CreateChannelInput, RoleInput, UpdateChannelInput,
+    },
     communities::{
         Community, CommunityError, CommunityInvitation, CommunityMember, CommunityService,
         CommunityVisibility,
@@ -55,6 +59,7 @@ struct ApiState {
     identity: std::sync::Arc<IdentityService>,
     profiles: std::sync::Arc<ProfileService>,
     communities: std::sync::Arc<CommunityService>,
+    channels: std::sync::Arc<ChannelService>,
 }
 
 /// Construct the API router with health, account, authentication, and lifecycle routes.
@@ -65,6 +70,7 @@ pub fn router(
     identity: std::sync::Arc<IdentityService>,
     profiles: std::sync::Arc<ProfileService>,
     communities: std::sync::Arc<CommunityService>,
+    channels: std::sync::Arc<ChannelService>,
 ) -> Router {
     Router::new()
         .route("/api/v1/health/live", get(liveness))
@@ -162,11 +168,52 @@ pub fn router(
             "/api/v1/communities/{slug}/restore",
             post(restore_community),
         )
+        .route(
+            "/api/v1/communities/{slug}/channels",
+            get(list_channels).post(create_channel),
+        )
+        .route(
+            "/api/v1/communities/{slug}/channels/{channel_id}",
+            get(get_channel).put(update_channel).delete(archive_channel),
+        )
+        .route(
+            "/api/v1/communities/{slug}/channels/{channel_id}/restore",
+            post(restore_channel),
+        )
+        .route(
+            "/api/v1/communities/{slug}/categories",
+            post(create_category),
+        )
+        .route(
+            "/api/v1/communities/{slug}/categories/{category_id}",
+            axum::routing::put(update_category).delete(delete_category),
+        )
+        .route(
+            "/api/v1/communities/{slug}/roles",
+            get(list_roles).post(create_role),
+        )
+        .route(
+            "/api/v1/communities/{slug}/roles/{role_id}",
+            axum::routing::put(update_role).delete(delete_role),
+        )
+        .route(
+            "/api/v1/communities/{slug}/members/{username}/roles",
+            get(get_member_roles),
+        )
+        .route(
+            "/api/v1/communities/{slug}/members/{username}/roles/{role_id}",
+            axum::routing::put(assign_role).delete(unassign_role),
+        )
+        .route(
+            "/api/v1/communities/{slug}/channels/{channel_id}/permissions/{role_id}",
+            axum::routing::put(set_channel_override).delete(delete_channel_override),
+        )
         .with_state(ApiState {
             health,
             identity,
             profiles,
             communities,
+            channels,
         })
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(events, request_lifecycle))
@@ -648,6 +695,39 @@ struct CommunityDiscoveryQuery {
     offset: Option<i64>,
 }
 
+#[derive(Debug, Deserialize)]
+struct CreateChannelRequest {
+    name: String,
+    topic: String,
+    kind: ChannelKind,
+    category_id: Option<Uuid>,
+    position: i32,
+}
+#[derive(Debug, Deserialize)]
+struct UpdateChannelRequest {
+    name: String,
+    topic: String,
+    category_id: Option<Uuid>,
+    position: i32,
+}
+#[derive(Debug, Deserialize)]
+struct CategoryRequest {
+    name: String,
+    position: i32,
+}
+#[derive(Debug, Deserialize)]
+struct RoleRequest {
+    name: String,
+    color: Option<String>,
+    position: i32,
+    permissions: i64,
+}
+#[derive(Debug, Deserialize)]
+struct ChannelOverrideRequest {
+    allow: i64,
+    deny: i64,
+}
+
 enum CommunityApiError {
     Unauthorized,
     Community(CommunityError),
@@ -978,6 +1058,414 @@ async fn delete_community(
     Ok(StatusCode::NO_CONTENT)
 }
 
+enum ChannelApiError {
+    Unauthorized,
+    Channel(ChannelError),
+}
+impl From<ChannelError> for ChannelApiError {
+    fn from(error: ChannelError) -> Self {
+        Self::Channel(error)
+    }
+}
+impl IntoResponse for ChannelApiError {
+    fn into_response(self) -> Response {
+        let (status, code, message) = match self {
+            Self::Unauthorized => (
+                StatusCode::UNAUTHORIZED,
+                "invalid_session",
+                "session is invalid or expired",
+            ),
+            Self::Channel(ChannelError::InvalidInput(message)) => {
+                (StatusCode::BAD_REQUEST, "invalid_request", message)
+            }
+            Self::Channel(ChannelError::NotFound) => (
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "channel resource was not found",
+            ),
+            Self::Channel(ChannelError::Forbidden) => (
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "channel operation is not permitted",
+            ),
+            Self::Channel(ChannelError::Conflict) => (
+                StatusCode::CONFLICT,
+                "channel_conflict",
+                "channel state conflicts with the requested operation",
+            ),
+            Self::Channel(ChannelError::Database(error)) => {
+                tracing::error!(%error, "channel operation failed internally");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal_error",
+                    "the request could not be completed",
+                )
+            }
+            Self::Channel(ChannelError::InvalidStoredData(error)) => {
+                tracing::error!(reason = %error, "channel storage contract failed");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal_error",
+                    "the request could not be completed",
+                )
+            }
+        };
+        (
+            status,
+            Json(json!({ "error": { "code": code, "message": message } })),
+        )
+            .into_response()
+    }
+}
+
+async fn list_channels(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Result<Json<serde_json::Value>, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    let (categories, channels) = state.channels.list_channels(account.id, &slug).await?;
+    Ok(Json(
+        json!({"categories": categories, "channels": channels}),
+    ))
+}
+async fn get_channel(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, channel_id)): Path<(String, Uuid)>,
+) -> Result<Json<Channel>, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    Ok(Json(
+        state
+            .channels
+            .get_channel(account.id, &slug, channel_id)
+            .await?,
+    ))
+}
+async fn create_channel(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+    Json(request): Json<CreateChannelRequest>,
+) -> Result<(StatusCode, Json<Channel>), ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    let channel = state
+        .channels
+        .create_channel(
+            account.id,
+            &slug,
+            CreateChannelInput {
+                name: request.name,
+                topic: request.topic,
+                kind: request.kind,
+                category_id: request.category_id,
+                position: request.position,
+            },
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(channel)))
+}
+async fn update_channel(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, channel_id)): Path<(String, Uuid)>,
+    Json(request): Json<UpdateChannelRequest>,
+) -> Result<Json<Channel>, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    Ok(Json(
+        state
+            .channels
+            .update_channel(
+                account.id,
+                &slug,
+                channel_id,
+                UpdateChannelInput {
+                    name: request.name,
+                    topic: request.topic,
+                    category_id: request.category_id,
+                    position: request.position,
+                },
+            )
+            .await?,
+    ))
+}
+async fn archive_channel(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, channel_id)): Path<(String, Uuid)>,
+) -> Result<StatusCode, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    state
+        .channels
+        .archive_channel(account.id, &slug, channel_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn restore_channel(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, channel_id)): Path<(String, Uuid)>,
+) -> Result<StatusCode, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    state
+        .channels
+        .restore_channel(account.id, &slug, channel_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn create_category(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+    Json(request): Json<CategoryRequest>,
+) -> Result<(StatusCode, Json<ChannelCategory>), ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    let category = state
+        .channels
+        .create_category(account.id, &slug, &request.name, request.position)
+        .await?;
+    Ok((StatusCode::CREATED, Json(category)))
+}
+async fn update_category(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, category_id)): Path<(String, Uuid)>,
+    Json(request): Json<CategoryRequest>,
+) -> Result<Json<ChannelCategory>, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    Ok(Json(
+        state
+            .channels
+            .update_category(
+                account.id,
+                &slug,
+                category_id,
+                &request.name,
+                request.position,
+            )
+            .await?,
+    ))
+}
+async fn delete_category(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, category_id)): Path<(String, Uuid)>,
+) -> Result<StatusCode, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    state
+        .channels
+        .delete_category(account.id, &slug, category_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn list_roles(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Result<Json<Vec<CommunityRole>>, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    Ok(Json(state.channels.list_roles(account.id, &slug).await?))
+}
+async fn create_role(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+    Json(request): Json<RoleRequest>,
+) -> Result<(StatusCode, Json<CommunityRole>), ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    let role = state
+        .channels
+        .create_role(
+            account.id,
+            &slug,
+            &request.name,
+            request.color.as_deref(),
+            request.position,
+            request.permissions,
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(role)))
+}
+async fn update_role(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, role_id)): Path<(String, Uuid)>,
+    Json(request): Json<RoleRequest>,
+) -> Result<Json<CommunityRole>, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    Ok(Json(
+        state
+            .channels
+            .update_role(
+                account.id,
+                &slug,
+                role_id,
+                RoleInput {
+                    name: request.name,
+                    color: request.color,
+                    position: request.position,
+                    permissions: request.permissions,
+                },
+            )
+            .await?,
+    ))
+}
+async fn delete_role(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, role_id)): Path<(String, Uuid)>,
+) -> Result<StatusCode, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    state
+        .channels
+        .delete_role(account.id, &slug, role_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn get_member_roles(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, username)): Path<(String, String)>,
+) -> Result<Json<Vec<CommunityRole>>, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    Ok(Json(
+        state
+            .channels
+            .member_roles(account.id, &slug, &username)
+            .await?,
+    ))
+}
+
+async fn assign_role(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, username, role_id)): Path<(String, String, Uuid)>,
+) -> Result<StatusCode, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    state
+        .channels
+        .assign_role(account.id, &slug, &username, role_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn unassign_role(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, username, role_id)): Path<(String, String, Uuid)>,
+) -> Result<StatusCode, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    state
+        .channels
+        .unassign_role(account.id, &slug, &username, role_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn set_channel_override(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, channel_id, role_id)): Path<(String, Uuid, Uuid)>,
+    Json(request): Json<ChannelOverrideRequest>,
+) -> Result<StatusCode, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    state
+        .channels
+        .set_channel_override(
+            account.id,
+            &slug,
+            channel_id,
+            role_id,
+            request.allow,
+            request.deny,
+        )
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn delete_channel_override(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path((slug, channel_id, role_id)): Path<(String, Uuid, Uuid)>,
+) -> Result<StatusCode, ChannelApiError> {
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?)
+        .await
+        .map_err(|_| ChannelApiError::Unauthorized)?;
+    state
+        .channels
+        .delete_channel_override(account.id, &slug, channel_id, role_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 struct ApiError(IdentityError);
 
 impl From<IdentityError> for ApiError {
@@ -1180,8 +1668,16 @@ mod tests {
         let database = Arc::new(TestDatabase { ready: true });
         let identity = Arc::new(IdentityService::new(database.clone()));
         let profiles = Arc::new(ProfileService::new(database.clone()));
-        let communities = Arc::new(CommunityService::new(database));
-        let app = router(health, EventBus::default(), identity, profiles, communities);
+        let communities = Arc::new(CommunityService::new(database.clone()));
+        let channels = Arc::new(ChannelService::new(database));
+        let app = router(
+            health,
+            EventBus::default(),
+            identity,
+            profiles,
+            communities,
+            channels,
+        );
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/health/live");
         let response = app.oneshot(request).await;
@@ -1209,8 +1705,16 @@ mod tests {
         let database = Arc::new(TestDatabase { ready: false });
         let identity = Arc::new(IdentityService::new(database.clone()));
         let profiles = Arc::new(ProfileService::new(database.clone()));
-        let communities = Arc::new(CommunityService::new(database));
-        let app = router(health, EventBus::default(), identity, profiles, communities);
+        let communities = Arc::new(CommunityService::new(database.clone()));
+        let channels = Arc::new(ChannelService::new(database));
+        let app = router(
+            health,
+            EventBus::default(),
+            identity,
+            profiles,
+            communities,
+            channels,
+        );
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/health/ready");
         let response = app.oneshot(request).await;
@@ -1227,10 +1731,43 @@ mod tests {
         let health = Arc::new(HealthService::new("test-service", database.clone()));
         let identity = Arc::new(IdentityService::new(database.clone()));
         let profiles = Arc::new(ProfileService::new(database.clone()));
-        let communities = Arc::new(CommunityService::new(database));
-        let app = router(health, EventBus::default(), identity, profiles, communities);
+        let communities = Arc::new(CommunityService::new(database.clone()));
+        let channels = Arc::new(ChannelService::new(database));
+        let app = router(
+            health,
+            EventBus::default(),
+            identity,
+            profiles,
+            communities,
+            channels,
+        );
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/communities/mine");
+        let response = match app.oneshot(request).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn channel_routes_require_a_bearer_session() {
+        let database = Arc::new(TestDatabase { ready: false });
+        let health = Arc::new(HealthService::new("test-service", database.clone()));
+        let identity = Arc::new(IdentityService::new(database.clone()));
+        let profiles = Arc::new(ProfileService::new(database.clone()));
+        let communities = Arc::new(CommunityService::new(database.clone()));
+        let channels = Arc::new(ChannelService::new(database));
+        let app = router(
+            health,
+            EventBus::default(),
+            identity,
+            profiles,
+            communities,
+            channels,
+        );
+        let mut request = Request::new(Body::empty());
+        *request.uri_mut() = axum::http::Uri::from_static("/api/v1/communities/example/channels");
         let response = match app.oneshot(request).await {
             Ok(response) => response,
             Err(never) => match never {},
@@ -1244,8 +1781,16 @@ mod tests {
         let health = Arc::new(HealthService::new("test-service", database.clone()));
         let identity = Arc::new(IdentityService::new(database.clone()));
         let profiles = Arc::new(ProfileService::new(database.clone()));
-        let communities = Arc::new(CommunityService::new(database));
-        let app = router(health, EventBus::default(), identity, profiles, communities);
+        let communities = Arc::new(CommunityService::new(database.clone()));
+        let channels = Arc::new(ChannelService::new(database));
+        let app = router(
+            health,
+            EventBus::default(),
+            identity,
+            profiles,
+            communities,
+            channels,
+        );
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/accounts/me");
         let response = app.oneshot(request).await;
@@ -1269,8 +1814,16 @@ mod tests {
         let health = Arc::new(HealthService::new("test-service", database.clone()));
         let identity = Arc::new(IdentityService::new(database.clone()));
         let profiles = Arc::new(ProfileService::new(database.clone()));
-        let communities = Arc::new(CommunityService::new(database));
-        let app = router(health, EventBus::default(), identity, profiles, communities);
+        let communities = Arc::new(CommunityService::new(database.clone()));
+        let channels = Arc::new(ChannelService::new(database));
+        let app = router(
+            health,
+            EventBus::default(),
+            identity,
+            profiles,
+            communities,
+            channels,
+        );
         let body = format!(r#"{{"email":"{}"}}"#, "a".repeat(20 * 1024));
         let request = Request::builder()
             .method("POST")

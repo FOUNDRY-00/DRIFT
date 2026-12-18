@@ -11,12 +11,13 @@ This repository is the canonical source for DRIFT platform code. Development pro
 - Phase 02 — Core platform runtime is merged to main; formatting, Clippy, workspace tests, and live PostgreSQL integration passed in CI.
 - Phase 03 — Accounts and authentication are merged to main. Formatting, Clippy, workspace tests, and live PostgreSQL identity lifecycle tests passed in CI. Email verification, recovery, MFA, and trusted-edge rate limiting remain production gates.
 - Phase 04 — Users and relationships are merged to main in PR #3. Formatting, Clippy, workspace tests, and live PostgreSQL integration tests passed in CI. Media uploads, realtime fan-out, and user discovery remain assigned to Phases 10, 08, and 12.
-- Phase 05 — Communities and workspaces are implemented on branch phase-05/communities-workspaces. Formatting, Clippy, workspace tests, and live PostgreSQL integration tests pass in CI; PR #4 is ready for review. Channels and granular permissions remain Phase 06.
+- Phase 05 — Communities and workspaces are merged to main in PR #4. Formatting, Clippy, workspace tests, and live PostgreSQL integration tests passed in CI.
+- Phase 06 — Channels, categories, granular workspace roles, inherited permissions, and channel authorization are under implementation on branch phase-06/channels-permissions.
 
 ## Workspace layout
 
 - crates/drift-foundation — cross-cutting configuration, errors, identifiers, telemetry, and version metadata.
-- crates/drift-platform — application bootstrap, module lifecycle, API, events, persistence, health, task supervision, account identity, user relationships, and communities/workspaces.
+- crates/drift-platform — application bootstrap, module lifecycle, API, events, persistence, health, task supervision, account identity, user relationships, communities/workspaces, channels, and permission enforcement.
 - migrations — versioned PostgreSQL schema migrations embedded into the platform binary.
 - docs/adr — architecture decision records.
 - docs/phases — phase acceptance evidence.
