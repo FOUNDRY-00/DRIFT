@@ -74,14 +74,14 @@ All routes require a valid bearer session. The discovery endpoint returns public
 
 ## Verification status
 
-**Pending CI and live PostgreSQL verification.** Do not mark Phase 05 accepted until the final pull-request head passes:
+**Verification result: PASS.** GitHub Actions run 50281451597 passed on final implementation commit a5674e69cdaaf60434fbe1deb79a4ed73d14515d.
 
-- `cargo fmt --all -- --check`
-- `cargo clippy --workspace --all-targets --all-features -- -D clippy::all`
-- `cargo test --workspace --all-features`
-- `cargo test -p drift-platform --all-features -- --ignored` against PostgreSQL 16
+- `cargo fmt --all -- --check` — passed.
+- `cargo clippy --workspace --all-targets --all-features -- -D clippy::all` — passed.
+- `cargo test --workspace --all-features` — passed (26 passed, 4 intentionally ignored PostgreSQL integration tests).
+- `cargo test -p drift-platform --all-features -- --ignored` against PostgreSQL 16 — passed (4 integration tests, including the full community membership/invitation/ownership/lifecycle scenario).
 
-Record the final successful workflow run and commit SHA here only after every check passes.
+The community integration test also verifies private visibility, blocked invitation rejection, expiry and replacement, ownership transfer, archive/restore, soft deletion, and cleanup. This is CI-verified implementation work, not a claim of production deployment.
 
 ## Explicit limitations
 
