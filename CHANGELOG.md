@@ -43,3 +43,13 @@
 - Added channel-level allow/deny overrides with non-escalating permission scope and server-side visibility enforcement.
 - Added authenticated channel, category, role, assignment, and override APIs with transactional audit events.
 - Added PostgreSQL schema migration, architecture decision, API reference, security policy, roadmap, and phase acceptance record.
+
+
+## Unreleased — Phase 07
+
+- Added durable channel messages with same-workspace membership and channel referential integrity.
+- Added authenticated send, cursor-paginated timeline, reply, edit, and soft-delete operations.
+- Added idempotent message creation using client-generated nonces and conflict detection for mismatched retries.
+- Added server-side channel visibility/send permission checks and announcement publisher restrictions.
+- Added author/moderator message controls and transactional audit events that exclude message content.
+- Added messaging module lifecycle integration, PostgreSQL migration, API documentation, and integration coverage.

@@ -77,3 +77,15 @@ Phase 02 is not an authentication system, authorization engine, secrets manager,
 - `ADMINISTRATOR` is a distinct high-order permission bit and may only be created or assigned by the workspace owner. Non-owner role managers are constrained by role position and cannot grant permissions they do not possess or mutate higher/equally ranked roles.
 - Role, channel, category, assignment, and override writes lock the workspace row and write audit events in the same transaction. Foreign keys scope assignments to current workspace membership and role ownership; database constraints reject cross-workspace category/override references.
 - Voice channels are metadata and access-control resources only in Phase 06. No voice media transport or message delivery is implied by the metadata APIs.
+
+
+## Phase 07 messaging security
+
+- Message routes require a valid bearer session. The messaging service re-resolves workspace membership, active workspace/channel state, and current effective channel permissions from PostgreSQL for every operation.
+- Timeline reads require channel visibility. Writes require SEND_MESSAGES; announcement posting additionally requires MANAGE_MESSAGES. Voice channels reject text-message writes.
+- Message authors may edit or soft-delete their own messages. Other members require effective MANAGE_MESSAGES; deleted messages are retained as empty-body tombstones to preserve reply and timeline references.
+- Client nonces are unique per author and channel. Exact retries return the original record; payload changes under the same nonce conflict instead of creating duplicate messages.
+- Replies are constrained by a composite foreign key to the same workspace and channel. Message authors must be current workspace members at insertion time.
+- Message mutations and audit events are transactional. Audit metadata contains identifiers and action names only, never message content, authentication material, or client-provided payloads.
+- Message content is bounded to 4,000 Unicode characters and API bodies retain the platform's 16 KiB request limit. Timeline pages are bounded to 100 messages and ordered by creation time plus UUID for deterministic cursors.
+- Message bodies are user-authored text, not trusted HTML. Clients must render them as text and must not treat content as markup.

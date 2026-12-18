@@ -12,12 +12,13 @@ This repository is the canonical source for DRIFT platform code. Development pro
 - Phase 03 — Accounts and authentication are merged to main. Formatting, Clippy, workspace tests, and live PostgreSQL identity lifecycle tests passed in CI. Email verification, recovery, MFA, and trusted-edge rate limiting remain production gates.
 - Phase 04 — Users and relationships are merged to main in PR #3. Formatting, Clippy, workspace tests, and live PostgreSQL integration tests passed in CI. Media uploads, realtime fan-out, and user discovery remain assigned to Phases 10, 08, and 12.
 - Phase 05 — Communities and workspaces are merged to main in PR #4. Formatting, Clippy, workspace tests, and live PostgreSQL integration tests passed in CI.
-- Phase 06 — Channels, categories, granular workspace roles, inherited permissions, and channel authorization are under implementation on branch phase-06/channels-permissions.
+- Phase 06 — Channels, categories, granular workspace roles, inherited permissions, and channel authorization are merged to main in PR #5.
+- Phase 07 — Durable channel messaging, replies, pagination, editing, and moderation are implemented on branch phase-07/messaging; PR #6 is open for review and CI/PostgreSQL acceptance passes.
 
 ## Workspace layout
 
 - crates/drift-foundation — cross-cutting configuration, errors, identifiers, telemetry, and version metadata.
-- crates/drift-platform — application bootstrap, module lifecycle, API, events, persistence, health, task supervision, account identity, user relationships, communities/workspaces, channels, and permission enforcement.
+- crates/drift-platform — application bootstrap, module lifecycle, API, events, persistence, health, task supervision, account identity, user relationships, communities/workspaces, channels, permission enforcement, and durable messaging.
 - migrations — versioned PostgreSQL schema migrations embedded into the platform binary.
 - docs/adr — architecture decision records.
 - docs/phases — phase acceptance evidence.

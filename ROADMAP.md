@@ -10,8 +10,9 @@ This file tracks repository execution status. The master build directive remains
 | 03 | Accounts and authentication | Merged to main; CI and live PostgreSQL identity lifecycle tests passed; public-deployment hardening gates remain open |
 | 04 | Users and relationships | Merged to main in PR #3; CI and PostgreSQL acceptance verified; media uploads/realtime/discovery remain in their later phases |
 | 05 | Communities and workspaces | Merged to main in PR #4; formatting, Clippy, workspace tests, and PostgreSQL integration verified |
-| 06 | Channels and permissions | Implementation in progress on phase-06/channels-permissions; CI and PostgreSQL acceptance pending |
-| 07–20 | Platform capabilities, clients, infrastructure, security, and release | Not started |
+| 06 | Channels and permissions | Merged to main in PR #5; implementation and PostgreSQL acceptance recorded in docs/phases/PHASE-06-ACCEPTANCE.md |
+| 07 | Messaging and conversations | Implemented on phase-07/messaging; PR #6 open for review; formatting, Clippy, workspace tests, and PostgreSQL integration all pass |
+| 08–20 | Platform capabilities, clients, infrastructure, security, and release | Not started |
 
 ## Phase 01 completion gate
 
