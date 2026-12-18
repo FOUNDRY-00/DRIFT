@@ -32,12 +32,12 @@ ON CONFLICT (account_id) DO NOTHING;
 
 CREATE TABLE drift_user_privacy_settings (
     account_id UUID PRIMARY KEY REFERENCES drift_accounts(id) ON DELETE CASCADE,
-    profile_visibility TEXT NOT NULL DEFAULT 'public'
+    profile_visibility TEXT NOT NULL DEFAULT 'friends'
         CHECK (profile_visibility IN ('public', 'friends', 'private')),
     contact_request_policy TEXT NOT NULL DEFAULT 'everyone'
         CHECK (contact_request_policy IN ('everyone', 'none')),
-    show_online_status BOOLEAN NOT NULL DEFAULT TRUE,
-    show_activity_status BOOLEAN NOT NULL DEFAULT TRUE,
+    show_online_status BOOLEAN NOT NULL DEFAULT FALSE,
+    show_activity_status BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
