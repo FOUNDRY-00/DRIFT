@@ -1809,7 +1809,8 @@ mod tests {
         let identity = Arc::new(IdentityService::new(database.clone()));
         let profiles = Arc::new(ProfileService::new(database.clone()));
         let communities = Arc::new(CommunityService::new(database.clone()));
-        let channels = Arc::new(ChannelService::new(database));
+        let channels = Arc::new(ChannelService::new(database.clone()));
+        let messages = Arc::new(MessageService::new(database));
         let app = router(
             health,
             EventBus::default(),
@@ -1817,6 +1818,7 @@ mod tests {
             profiles,
             communities,
             channels,
+            messages,
         );
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/health/ready");
@@ -1835,7 +1837,8 @@ mod tests {
         let identity = Arc::new(IdentityService::new(database.clone()));
         let profiles = Arc::new(ProfileService::new(database.clone()));
         let communities = Arc::new(CommunityService::new(database.clone()));
-        let channels = Arc::new(ChannelService::new(database));
+        let channels = Arc::new(ChannelService::new(database.clone()));
+        let messages = Arc::new(MessageService::new(database));
         let app = router(
             health,
             EventBus::default(),
@@ -1843,6 +1846,7 @@ mod tests {
             profiles,
             communities,
             channels,
+            messages,
         );
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/communities/mine");
@@ -1860,7 +1864,8 @@ mod tests {
         let identity = Arc::new(IdentityService::new(database.clone()));
         let profiles = Arc::new(ProfileService::new(database.clone()));
         let communities = Arc::new(CommunityService::new(database.clone()));
-        let channels = Arc::new(ChannelService::new(database));
+        let channels = Arc::new(ChannelService::new(database.clone()));
+        let messages = Arc::new(MessageService::new(database));
         let app = router(
             health,
             EventBus::default(),
@@ -1868,6 +1873,7 @@ mod tests {
             profiles,
             communities,
             channels,
+            messages,
         );
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/communities/example/channels");
@@ -1885,7 +1891,8 @@ mod tests {
         let identity = Arc::new(IdentityService::new(database.clone()));
         let profiles = Arc::new(ProfileService::new(database.clone()));
         let communities = Arc::new(CommunityService::new(database.clone()));
-        let channels = Arc::new(ChannelService::new(database));
+        let channels = Arc::new(ChannelService::new(database.clone()));
+        let messages = Arc::new(MessageService::new(database));
         let app = router(
             health,
             EventBus::default(),
@@ -1893,6 +1900,7 @@ mod tests {
             profiles,
             communities,
             channels,
+            messages,
         );
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/accounts/me");
@@ -1918,7 +1926,8 @@ mod tests {
         let identity = Arc::new(IdentityService::new(database.clone()));
         let profiles = Arc::new(ProfileService::new(database.clone()));
         let communities = Arc::new(CommunityService::new(database.clone()));
-        let channels = Arc::new(ChannelService::new(database));
+        let channels = Arc::new(ChannelService::new(database.clone()));
+        let messages = Arc::new(MessageService::new(database));
         let app = router(
             health,
             EventBus::default(),
@@ -1926,6 +1935,7 @@ mod tests {
             profiles,
             communities,
             channels,
+            messages,
         );
         let body = format!(r#"{{"email":"{}"}}"#, "a".repeat(20 * 1024));
         let request = Request::builder()
