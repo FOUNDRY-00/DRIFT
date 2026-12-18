@@ -192,12 +192,10 @@ impl IntoResponse for ProfileApiError {
 async fn my_profile(
     State(state): State<ApiState>,
     headers: HeaderMap,
-) -> Result<Json<UserProfile>, ApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers)?).await?;
-    state.profiles.my_profile(account.id).await.map(Json).map_err(|error| {
-        tracing::error!(%error, "profile lookup failed");
-        ApiError(IdentityError::PasswordProcessing)
-    })
+) -> Result<Json<UserProfile>, ProfileApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ProfileApiError(ProfileError::NotFound))?)
+        .await.map_err(|_| ProfileApiError(ProfileError::NotFound))?;
+    state.profiles.my_profile(account.id).await.map(Json).map_err(Into::into)
 }
 
 async fn update_profile(
@@ -618,10 +616,10 @@ mod tests {
             "test-service",
             Arc::new(TestDatabase { ready: false }),
         ));
-        let identity = Arc::new(IdentityService::new(Arc::new(TestDatabase {
-            ready: false,
-        })));
-        let app = router(health, EventBus::default(), identity);
+        let database = Arc::new(TestDatabase { ready: false });
+        let identity = Arc::new(IdentityService::new(database.clone()));
+        let profiles = Arc::new(ProfileService::new(database));
+        let app = router(health, EventBus::default(), identity, profiles);
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/health/ready");
         let response = app.oneshot(request).await;
@@ -660,8 +658,9 @@ mod tests {
     async fn authentication_endpoint_rejects_oversized_json_before_handling() {
         let database = Arc::new(TestDatabase { ready: true });
         let health = Arc::new(HealthService::new("test-service", database.clone()));
-        let identity = Arc::new(IdentityService::new(database));
-        let app = router(health, EventBus::default(), identity);
+        let identity = Arc::new(IdentityService::new(database.clone()));
+        let profiles = Arc::new(ProfileService::new(database));
+        let app = router(health, EventBus::default(), identity, profiles);
         let body = format!(r#"{{"email":"{}"}}"#, "a".repeat(20 * 1024));
         let request = Request::builder()
             .method("POST")
