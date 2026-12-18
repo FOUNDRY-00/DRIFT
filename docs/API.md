@@ -61,7 +61,7 @@ Privacy body:
 }
 ```
 
-Visibility values are `public`, `friends`, and `private`. Contact-request policy values are `everyone` and `none`.
+Visibility values are `public`, `friends`, and `private`. Contact-request policy values are `everyone` and `none`. New accounts default to friends-only profiles with online and activity visibility disabled.
 
 Preferences body:
 
