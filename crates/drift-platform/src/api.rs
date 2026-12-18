@@ -1094,27 +1094,55 @@ enum MessageApiError {
 }
 
 impl From<MessageError> for MessageApiError {
-    fn from(error: MessageError) -> Self { Self::Message(error) }
+    fn from(error: MessageError) -> Self {
+        Self::Message(error)
+    }
 }
 
 impl IntoResponse for MessageApiError {
     fn into_response(self) -> Response {
         let (status, code, message) = match self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "invalid_session", "session is invalid or expired"),
-            Self::Message(MessageError::InvalidInput(message)) => (StatusCode::BAD_REQUEST, "invalid_request", message),
-            Self::Message(MessageError::NotFound) => (StatusCode::NOT_FOUND, "not_found", "message resource was not found"),
-            Self::Message(MessageError::Forbidden) => (StatusCode::FORBIDDEN, "forbidden", "message operation is not permitted"),
-            Self::Message(MessageError::Conflict) => (StatusCode::CONFLICT, "message_conflict", "message state conflicts with the request"),
+            Self::Unauthorized => (
+                StatusCode::UNAUTHORIZED,
+                "invalid_session",
+                "session is invalid or expired",
+            ),
+            Self::Message(MessageError::InvalidInput(message)) => {
+                (StatusCode::BAD_REQUEST, "invalid_request", message)
+            }
+            Self::Message(MessageError::NotFound) => (
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "message resource was not found",
+            ),
+            Self::Message(MessageError::Forbidden) => (
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "message operation is not permitted",
+            ),
+            Self::Message(MessageError::Conflict) => (
+                StatusCode::CONFLICT,
+                "message_conflict",
+                "message state conflicts with the request",
+            ),
             Self::Message(MessageError::Database(error)) => {
                 tracing::error!(%error, "message operation failed internally");
-                (StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "the request could not be completed")
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal_error",
+                    "the request could not be completed",
+                )
             }
             Self::Message(MessageError::InvalidStoredData(reason)) => {
                 tracing::error!(%reason, "message storage contract failed");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "the request could not be completed")
             }
         };
-        (status, Json(json!({ "error": { "code": code, "message": message } }))).into_response()
+        (
+            status,
+            Json(json!({ "error": { "code": code, "message": message } })),
+        )
+            .into_response()
     }
 }
 
@@ -1184,8 +1212,17 @@ async fn list_messages(
     Path((slug, channel_id)): Path<(String, Uuid)>,
     Query(query): Query<MessageListQuery>,
 ) -> Result<Json<MessagePage>, MessageApiError> {
-    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?).await.map_err(|_| MessageApiError::Unauthorized)?;
-    Ok(Json(state.messages.list(account.id, &slug, channel_id, query.before, query.limit).await?))
+    let account = state
+        .identity
+        .authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?)
+        .await
+        .map_err(|_| MessageApiError::Unauthorized)?;
+    Ok(Json(
+        state
+            .messages
+            .list(account.id, &slug, channel_id, query.before, query.limit)
+            .await?,
+    ))
 }
 
 async fn send_message(
@@ -1195,7 +1232,17 @@ async fn send_message(
     Json(request): Json<SendMessageRequest>,
 ) -> Result<(StatusCode, Json<Message>), MessageApiError> {
     let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?).await.map_err(|_| MessageApiError::Unauthorized)?;
-    let message = state.messages.send(account.id, &slug, channel_id, request.client_nonce, &request.content, request.reply_to_id).await?;
+    let message = state
+        .messages
+        .send(
+            account.id,
+            &slug,
+            channel_id,
+            request.client_nonce,
+            &request.content,
+            request.reply_to_id,
+        )
+        .await?;
     Ok((StatusCode::CREATED, Json(message)))
 }
 
@@ -1206,7 +1253,12 @@ async fn edit_message(
     Json(request): Json<EditMessageRequest>,
 ) -> Result<Json<Message>, MessageApiError> {
     let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?).await.map_err(|_| MessageApiError::Unauthorized)?;
-    Ok(Json(state.messages.edit(account.id, &slug, channel_id, message_id, &request.content).await?))
+    Ok(Json(
+        state
+            .messages
+            .edit(account.id, &slug, channel_id, message_id, &request.content)
+            .await?,
+    ))
 }
 
 async fn delete_message(
@@ -1215,7 +1267,10 @@ async fn delete_message(
     Path((slug, channel_id, message_id)): Path<(String, Uuid, Uuid)>,
 ) -> Result<StatusCode, MessageApiError> {
     let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| MessageApiError::Unauthorized)?).await.map_err(|_| MessageApiError::Unauthorized)?;
-    state.messages.delete(account.id, &slug, channel_id, message_id).await?;
+    state
+        .messages
+        .delete(account.id, &slug, channel_id, message_id)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1893,9 +1948,19 @@ mod tests {
         let communities = Arc::new(CommunityService::new(database.clone()));
         let channels = Arc::new(ChannelService::new(database.clone()));
         let messages = Arc::new(MessageService::new(database));
-        let app = router(health, EventBus::default(), identity, profiles, communities, channels, messages);
+        let app = router(
+            health,
+            EventBus::default(),
+            identity,
+            profiles,
+            communities,
+            channels,
+            messages,
+        );
         let mut request = Request::new(Body::empty());
-        *request.uri_mut() = axum::http::Uri::from_static("/api/v1/communities/example/channels/00000000-0000-0000-0000-000000000001/messages");
+        *request.uri_mut() = axum::http::Uri::from_static(
+            "/api/v1/communities/example/channels/00000000-0000-0000-0000-000000000001/messages",
+        );
         let response = match app.oneshot(request).await {
             Ok(response) => response,
             Err(never) => match never {},
