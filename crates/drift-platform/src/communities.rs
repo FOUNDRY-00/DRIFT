@@ -1023,8 +1023,8 @@ fn validate_username_lookup(input: &str) -> Result<String, CommunityError> {
     Ok(value)
 }
 
-fn map_conflict<T>(result: Result<T, DatabaseError>) -> Result<T, CommunityError> {
-    result.map_err(|error| match &error {
+fn map_conflict(error: DatabaseError) -> CommunityError {
+    match &error {
         DatabaseError::Driver(driver)
             if driver
                 .as_database_error()
@@ -1033,7 +1033,7 @@ fn map_conflict<T>(result: Result<T, DatabaseError>) -> Result<T, CommunityError
             CommunityError::Conflict
         }
         _ => CommunityError::Database(error),
-    })
+    }
 }
 
 fn uuid_field(value: &Value, field: &str) -> Option<Uuid> {
