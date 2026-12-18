@@ -1042,7 +1042,11 @@ impl ChannelService {
             "SELECT jsonb_build_object('owner', c.owner_id = $2, 'max_position', COALESCE(max(r.position), -1), 'permissions', COALESCE(bit_or(r.permissions), 0) | CASE WHEN cm.role = 'admin' THEN $3 ELSE 0 END) FROM drift_communities c LEFT JOIN drift_community_members cm ON cm.community_id = c.id AND cm.account_id = $2 LEFT JOIN drift_community_roles r ON r.community_id = c.id AND (r.is_default OR EXISTS (SELECT 1 FROM drift_member_roles mr WHERE mr.community_id = c.id AND mr.account_id = $2 AND mr.role_id = r.id)) WHERE c.id = $1 GROUP BY c.owner_id, cm.role",
             vec![SqlValue::Uuid(community_id), SqlValue::Uuid(actor_id), SqlValue::I64(LEGACY_ADMIN_PERMISSIONS)],
         )?).await?.ok_or(ChannelError::NotFound)?;
-        if !bool_field(&row, "owner")? && i64_field(&row, "permissions")? & MANAGE_ROLES == 0 {
+        let mut permissions = i64_field(&row, "permissions")?;
+        if permissions & ADMINISTRATOR != 0 {
+            permissions = KNOWN_PERMISSIONS;
+        }
+        if !bool_field(&row, "owner")? && permissions & MANAGE_ROLES == 0 {
             return Err(ChannelError::Forbidden);
         }
         Ok(RoleAuthority {
@@ -1050,7 +1054,7 @@ impl ChannelService {
             max_position: i64_field(&row, "max_position")?.try_into().map_err(|_| {
                 ChannelError::InvalidStoredData("role hierarchy position overflow".into())
             })?,
-            permissions: i64_field(&row, "permissions")?,
+            permissions,
         })
     }
 
