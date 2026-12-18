@@ -434,17 +434,41 @@ impl CommunityService {
             vec![SqlValue::Uuid(community_id)],
         )?).await?.ok_or(CommunityError::NotFound)?;
         let invitation = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object('status', status, 'expires', expires_at > CURRENT_TIMESTAMP) \
+            "SELECT jsonb_build_object('status', status, 'expires', expires_at > CURRENT_TIMESTAMP, 'inviter_id', inviter_id) \
              FROM drift_community_invitations WHERE id = $1 AND invitee_id = $2 FOR UPDATE",
             vec![SqlValue::Uuid(invitation_id), SqlValue::Uuid(account_id)],
         )?).await?.ok_or(CommunityError::NotFound)?;
-        if invitation.get("status").and_then(Value::as_str) != Some("pending")
-            || invitation.get("expires").and_then(Value::as_bool) != Some(true)
-            || community_lock.get("status").and_then(Value::as_str) != Some("active")
-        {
+        if invitation.get("status").and_then(Value::as_str) != Some("pending") {
+            return Err(CommunityError::Conflict);
+        }
+        if invitation.get("expires").and_then(Value::as_bool) != Some(true) {
+            tx.execute(SqlStatement::new(
+                "UPDATE drift_community_invitations SET status = 'expired', responded_at = CURRENT_TIMESTAMP WHERE id = $1",
+                vec![SqlValue::Uuid(invitation_id)],
+            )?).await?;
+            tx.commit().await?;
+            return Err(CommunityError::Conflict);
+        }
+        if community_lock.get("status").and_then(Value::as_str) != Some("active") {
             return Err(CommunityError::Conflict);
         }
         if accept {
+            let inviter_id = uuid_field(&invitation, "inviter_id")
+                .ok_or_else(|| CommunityError::InvalidStoredData("inviter id is invalid".to_owned()))?;
+            let blocked = tx.fetch_optional_json(SqlStatement::new(
+                "SELECT jsonb_build_object('blocked', TRUE) FROM drift_user_blocks \
+                 WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1) LIMIT 1",
+                vec![SqlValue::Uuid(inviter_id), SqlValue::Uuid(account_id)],
+            )?).await?;
+            if blocked.is_some() {
+                tx.execute(SqlStatement::new(
+                    "UPDATE drift_community_invitations SET status = 'revoked', responded_at = CURRENT_TIMESTAMP WHERE id = $1",
+                    vec![SqlValue::Uuid(invitation_id)],
+                )?).await?;
+                record_audit(&mut *tx, community_id, account_id, "community.invitation.revoked", json!({"invitation_id": invitation_id})).await?;
+                tx.commit().await?;
+                return Err(CommunityError::Conflict);
+            }
             tx.execute(SqlStatement::new(
                 "INSERT INTO drift_community_members (community_id, account_id, role) VALUES ($1, $2, 'member')",
                 vec![SqlValue::Uuid(community_id), SqlValue::Uuid(account_id)],
