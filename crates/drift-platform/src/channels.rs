@@ -976,7 +976,7 @@ impl ChannelService {
     ) -> Result<bool, ChannelError> {
         let mut tx = self.database.begin().await?;
         let row = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object('community_id', ch.community_id, 'base', COALESCE((SELECT bit_or(r.permissions) FROM drift_community_roles r LEFT JOIN drift_member_roles mr ON mr.role_id = r.id AND mr.account_id = $2 WHERE r.community_id = ch.community_id AND (r.is_default OR mr.account_id IS NOT NULL)), 0) | CASE WHEN cm.role = 'admin' THEN $3 ELSE 0 END, 'allow', COALESCE((SELECT bit_or(o.allow_permissions) FROM drift_channel_role_overrides o JOIN drift_community_roles r ON r.id = o.role_id LEFT JOIN drift_member_roles mr ON mr.role_id = r.id AND mr.account_id = $2 WHERE o.channel_id = ch.id AND r.community_id = ch.community_id AND (r.is_default OR mr.account_id IS NOT NULL)), 0), 'deny', COALESCE((SELECT bit_or(o.deny_permissions) FROM drift_channel_role_overrides o JOIN drift_community_roles r ON r.id = o.role_id LEFT JOIN drift_member_roles mr ON mr.role_id = r.id AND mr.account_id = $2 WHERE o.channel_id = ch.id AND r.community_id = ch.community_id AND (r.is_default OR mr.account_id IS NOT NULL)), 0), 'owner', c.owner_id = $2, 'member', cm.account_id IS NOT NULL, 'status', c.status, 'archived', ch.archived) FROM drift_channels ch JOIN drift_communities c ON c.id = ch.community_id LEFT JOIN drift_community_members cm ON cm.community_id = ch.community_id AND cm.account_id = $2 WHERE ch.id = $1",
+            "SELECT jsonb_build_object('community_id', ch.community_id, 'kind', ch.kind, 'base', COALESCE((SELECT bit_or(r.permissions) FROM drift_community_roles r LEFT JOIN drift_member_roles mr ON mr.role_id = r.id AND mr.account_id = $2 WHERE r.community_id = ch.community_id AND (r.is_default OR mr.account_id IS NOT NULL)), 0) | CASE WHEN cm.role = 'admin' THEN $3 ELSE 0 END, 'allow', COALESCE((SELECT bit_or(o.allow_permissions) FROM drift_channel_role_overrides o JOIN drift_community_roles r ON r.id = o.role_id LEFT JOIN drift_member_roles mr ON mr.role_id = r.id AND mr.account_id = $2 WHERE o.channel_id = ch.id AND r.community_id = ch.community_id AND (r.is_default OR mr.account_id IS NOT NULL)), 0), 'deny', COALESCE((SELECT bit_or(o.deny_permissions) FROM drift_channel_role_overrides o JOIN drift_community_roles r ON r.id = o.role_id LEFT JOIN drift_member_roles mr ON mr.role_id = r.id AND mr.account_id = $2 WHERE o.channel_id = ch.id AND r.community_id = ch.community_id AND (r.is_default OR mr.account_id IS NOT NULL)), 0), 'owner', c.owner_id = $2, 'member', cm.account_id IS NOT NULL, 'status', c.status, 'archived', ch.archived) FROM drift_channels ch JOIN drift_communities c ON c.id = ch.community_id LEFT JOIN drift_community_members cm ON cm.community_id = ch.community_id AND cm.account_id = $2 WHERE ch.id = $1",
             vec![SqlValue::Uuid(channel_id), SqlValue::Uuid(account_id), SqlValue::I64(LEGACY_ADMIN_PERMISSIONS)],
         )?).await?.ok_or(ChannelError::NotFound)?;
         if string_field(&row, "status")? != "active" || bool_field(&row, "archived")? {
@@ -998,8 +998,9 @@ impl ChannelService {
         }
         let effective =
             apply_permission_overrides(base, i64_field(&row, "allow")?, i64_field(&row, "deny")?);
+        let kind = string_field(&row, "kind")?;
         tx.rollback().await?;
-        Ok(effective & permission.bit() == permission.bit())
+        Ok(effective_channel_permission(&kind, effective, permission, base & MANAGE_CHANNELS != 0))
     }
 
     async fn has_channel_permission(
@@ -1019,6 +1020,9 @@ impl ChannelService {
         }
         let base = i64_field(&row, "base")?;
         if base & ADMINISTRATOR != 0 {
+            return Ok(true);
+        }
+        if permission == VIEW_CHANNEL && base & MANAGE_CHANNELS != 0 {
             return Ok(true);
         }
         let effective = (base & !i64_field(&row, "deny")?) | i64_field(&row, "allow")?;
@@ -1266,6 +1270,24 @@ fn validate_color(value: Option<&str>) -> Result<Option<String>, ChannelError> {
     Ok(Some(value.to_ascii_uppercase()))
 }
 
+fn effective_channel_permission(kind: &str, effective: i64, permission: Permission, manages_channels: bool) -> bool {
+    if permission == Permission::ViewChannel && manages_channels {
+        return true;
+    }
+    if effective & VIEW_CHANNEL == 0 {
+        return false;
+    }
+    match (kind, permission) {
+        ("voice", Permission::SendMessages) => false,
+        ("voice", Permission::Connect | Permission::Speak) => effective & permission.bit() != 0,
+        ("text" | "announcement", Permission::Connect | Permission::Speak) => false,
+        ("announcement", Permission::SendMessages) => {
+            effective & SEND_MESSAGES != 0 && effective & MANAGE_MESSAGES != 0
+        }
+        (_, permission) => effective & permission.bit() == permission.bit(),
+    }
+}
+
 fn apply_permission_overrides(base: i64, allow: i64, deny: i64) -> i64 {
     (base & !deny) | allow
 }
@@ -1425,6 +1447,17 @@ mod tests {
             apply_permission_overrides(inherited, VIEW_CHANNEL, VIEW_CHANNEL),
             inherited
         );
+    }
+
+    #[test]
+    fn channel_kind_limits_message_and_voice_capabilities() {
+        let inherited = VIEW_CHANNEL | SEND_MESSAGES | CONNECT | SPEAK;
+        assert!(!effective_channel_permission("voice", inherited, Permission::SendMessages, false));
+        assert!(!effective_channel_permission("text", inherited, Permission::Connect, false));
+        assert!(effective_channel_permission("voice", inherited, Permission::Connect, false));
+        assert!(!effective_channel_permission("announcement", inherited, Permission::SendMessages, false));
+        assert!(effective_channel_permission("announcement", inherited | MANAGE_MESSAGES, Permission::SendMessages, false));
+        assert!(effective_channel_permission("text", inherited, Permission::ViewChannel, true));
     }
 
     #[test]
