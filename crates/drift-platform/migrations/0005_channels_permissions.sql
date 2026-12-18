@@ -106,7 +106,7 @@ CREATE TABLE drift_channel_audit_events (
     actor_id UUID REFERENCES drift_accounts(id) ON DELETE SET NULL,
     action TEXT NOT NULL CHECK (action IN (
         'category.created', 'category.updated', 'category.deleted',
-        'channel.created', 'channel.updated', 'channel.archived',
+        'channel.created', 'channel.updated', 'channel.archived', 'channel.restored',
         'role.created', 'role.updated', 'role.deleted',
         'role.assigned', 'role.unassigned',
         'channel.permissions.updated', 'channel.permissions.reset'
