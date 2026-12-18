@@ -175,16 +175,18 @@ impl ProfileService {
     /// Return the caller's editable profile.
     pub async fn my_profile(&self, account_id: Uuid) -> Result<UserProfile, ProfileError> {
         let mut tx = self.database.begin().await?;
-        let value = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object(\
+        let value = tx
+            .fetch_optional_json(SqlStatement::new(
+                "SELECT jsonb_build_object(\
                 'account_id', p.account_id, 'username', p.username, \
                 'display_name', a.display_name, 'bio', p.bio, 'avatar_url', p.avatar_url, \
                 'created_at', p.created_at, 'updated_at', p.updated_at\
              ) FROM drift_user_profiles p \
              JOIN drift_accounts a ON a.id = p.account_id \
              WHERE p.account_id = $1 AND a.status = 'active'",
-            vec![SqlValue::Uuid(account_id)],
-        )?).await?;
+                vec![SqlValue::Uuid(account_id)],
+            )?)
+            .await?;
         tx.rollback().await?;
         parse(value.ok_or(ProfileError::NotFound)?)
     }
@@ -208,39 +210,53 @@ impl ProfileService {
         let avatar_url = avatar_url.map(validate_avatar_url).transpose()?;
 
         let mut tx = self.database.begin().await?;
-        let updated = tx.execute(SqlStatement::new(
-            "UPDATE drift_accounts SET display_name = $1, updated_at = CURRENT_TIMESTAMP \
+        let updated = tx
+            .execute(SqlStatement::new(
+                "UPDATE drift_accounts SET display_name = $1, updated_at = CURRENT_TIMESTAMP \
              WHERE id = $2 AND status = 'active'",
-            vec![SqlValue::Text(display_name), SqlValue::Uuid(account_id)],
-        )?).await?;
+                vec![SqlValue::Text(display_name), SqlValue::Uuid(account_id)],
+            )?)
+            .await?;
         if updated != 1 {
             return Err(ProfileError::NotFound);
         }
-        let profile_changed = tx.execute(SqlStatement::new(
-            "UPDATE drift_user_profiles \
+        let profile_changed = tx
+            .execute(SqlStatement::new(
+                "UPDATE drift_user_profiles \
              SET username = $1, bio = $2, avatar_url = NULLIF($3, ''), \
                  updated_at = CURRENT_TIMESTAMP \
              WHERE account_id = $4",
-            vec![
-                SqlValue::Text(username),
-                SqlValue::Text(bio),
-                SqlValue::Text(avatar_url.unwrap_or_default()),
-                SqlValue::Uuid(account_id),
-            ],
-        )?).await.map_err(map_database_error)?;
+                vec![
+                    SqlValue::Text(username),
+                    SqlValue::Text(bio),
+                    SqlValue::Text(avatar_url.unwrap_or_default()),
+                    SqlValue::Uuid(account_id),
+                ],
+            )?)
+            .await
+            .map_err(map_database_error)?;
         if profile_changed != 1 {
             return Err(ProfileError::NotFound);
         }
-        record_audit(&mut *tx, account_id, account_id, "user.profile.updated", json!({})).await?;
-        let value = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object(\
+        record_audit(
+            &mut *tx,
+            account_id,
+            account_id,
+            "user.profile.updated",
+            json!({}),
+        )
+        .await?;
+        let value = tx
+            .fetch_optional_json(SqlStatement::new(
+                "SELECT jsonb_build_object(\
                 'account_id', p.account_id, 'username', p.username, \
                 'display_name', a.display_name, 'bio', p.bio, 'avatar_url', p.avatar_url, \
                 'created_at', p.created_at, 'updated_at', p.updated_at\
              ) FROM drift_user_profiles p \
              JOIN drift_accounts a ON a.id = p.account_id WHERE p.account_id = $1",
-            vec![SqlValue::Uuid(account_id)],
-        )?).await?;
+                vec![SqlValue::Uuid(account_id)],
+            )?)
+            .await?;
         tx.commit().await?;
         parse(value.ok_or(ProfileError::NotFound)?)
     }
@@ -253,8 +269,9 @@ impl ProfileService {
     ) -> Result<UserProfile, ProfileError> {
         let username = normalize_username_lookup(username)?;
         let mut tx = self.database.begin().await?;
-        let value = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object(\
+        let value = tx
+            .fetch_optional_json(SqlStatement::new(
+                "SELECT jsonb_build_object(\
                 'profile', jsonb_build_object(\
                     'account_id', p.account_id, 'username', p.username, \
                     'display_name', a.display_name, 'bio', p.bio, 'avatar_url', p.avatar_url, \
@@ -272,17 +289,33 @@ impl ProfileService {
              JOIN drift_accounts a ON a.id = p.account_id \
              JOIN drift_user_privacy_settings privacy ON privacy.account_id = p.account_id \
              WHERE p.username = $2 AND a.status = 'active'",
-            vec![SqlValue::Uuid(viewer_id), SqlValue::Text(username)],
-        )?).await?;
+                vec![SqlValue::Uuid(viewer_id), SqlValue::Text(username)],
+            )?)
+            .await?;
         tx.rollback().await?;
         let value = value.ok_or(ProfileError::NotFound)?;
-        let blocked = value.get("blocked").and_then(Value::as_bool).unwrap_or(true);
-        let visibility = value.get("visibility").and_then(Value::as_str).unwrap_or("private");
-        let is_friend = value.get("is_friend").and_then(Value::as_bool).unwrap_or(false);
-        let profile_value = value.get("profile").cloned().ok_or(ProfileError::NotFound)?;
+        let blocked = value
+            .get("blocked")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let visibility = value
+            .get("visibility")
+            .and_then(Value::as_str)
+            .unwrap_or("private");
+        let is_friend = value
+            .get("is_friend")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let profile_value = value
+            .get("profile")
+            .cloned()
+            .ok_or(ProfileError::NotFound)?;
         let profile: UserProfile = parse(profile_value)?;
         let is_self = profile.account_id == viewer_id;
-        if blocked || (!is_self && visibility == "private") || (!is_self && visibility == "friends" && !is_friend) {
+        if blocked
+            || (!is_self && visibility == "private")
+            || (!is_self && visibility == "friends" && !is_friend)
+        {
             return Err(ProfileError::NotFound);
         }
         Ok(profile)
@@ -291,15 +324,17 @@ impl ProfileService {
     /// Read the caller's privacy controls.
     pub async fn privacy(&self, account_id: Uuid) -> Result<PrivacySettings, ProfileError> {
         let mut tx = self.database.begin().await?;
-        let value = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object(\
+        let value = tx
+            .fetch_optional_json(SqlStatement::new(
+                "SELECT jsonb_build_object(\
                 'profile_visibility', profile_visibility, \
                 'contact_request_policy', contact_request_policy, \
                 'show_online_status', show_online_status, \
                 'show_activity_status', show_activity_status\
              ) FROM drift_user_privacy_settings WHERE account_id = $1",
-            vec![SqlValue::Uuid(account_id)],
-        )?).await?;
+                vec![SqlValue::Uuid(account_id)],
+            )?)
+            .await?;
         tx.rollback().await?;
         parse(value.ok_or(ProfileError::NotFound)?)
     }
@@ -311,23 +346,32 @@ impl ProfileService {
         settings: PrivacySettings,
     ) -> Result<PrivacySettings, ProfileError> {
         let mut tx = self.database.begin().await?;
-        let changed = tx.execute(SqlStatement::new(
-            "UPDATE drift_user_privacy_settings \
+        let changed = tx
+            .execute(SqlStatement::new(
+                "UPDATE drift_user_privacy_settings \
              SET profile_visibility = $1, contact_request_policy = $2, \
                  show_online_status = $3, show_activity_status = $4, \
                  updated_at = CURRENT_TIMESTAMP WHERE account_id = $5",
-            vec![
-                SqlValue::Text(settings.profile_visibility.as_str().to_owned()),
-                SqlValue::Text(settings.contact_request_policy.as_str().to_owned()),
-                SqlValue::Boolean(settings.show_online_status),
-                SqlValue::Boolean(settings.show_activity_status),
-                SqlValue::Uuid(account_id),
-            ],
-        )?).await?;
+                vec![
+                    SqlValue::Text(settings.profile_visibility.as_str().to_owned()),
+                    SqlValue::Text(settings.contact_request_policy.as_str().to_owned()),
+                    SqlValue::Boolean(settings.show_online_status),
+                    SqlValue::Boolean(settings.show_activity_status),
+                    SqlValue::Uuid(account_id),
+                ],
+            )?)
+            .await?;
         if changed != 1 {
             return Err(ProfileError::NotFound);
         }
-        record_audit(&mut *tx, account_id, account_id, "user.privacy.updated", json!({})).await?;
+        record_audit(
+            &mut *tx,
+            account_id,
+            account_id,
+            "user.privacy.updated",
+            json!({}),
+        )
+        .await?;
         tx.commit().await?;
         Ok(settings)
     }
@@ -335,13 +379,15 @@ impl ProfileService {
     /// Read the caller's client preferences.
     pub async fn preferences(&self, account_id: Uuid) -> Result<UserPreferences, ProfileError> {
         let mut tx = self.database.begin().await?;
-        let value = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object(\
+        let value = tx
+            .fetch_optional_json(SqlStatement::new(
+                "SELECT jsonb_build_object(\
                 'locale', locale, 'theme', theme, \
                 'reduce_motion', reduce_motion, 'compact_mode', compact_mode\
              ) FROM drift_user_preferences WHERE account_id = $1",
-            vec![SqlValue::Uuid(account_id)],
-        )?).await?;
+                vec![SqlValue::Uuid(account_id)],
+            )?)
+            .await?;
         tx.rollback().await?;
         parse(value.ok_or(ProfileError::NotFound)?)
     }
@@ -355,31 +401,51 @@ impl ProfileService {
         let locale = validate_locale(&preferences.locale)?;
         let theme = match preferences.theme.as_str() {
             "system" | "light" | "dark" => preferences.theme.as_str(),
-            _ => return Err(ProfileError::InvalidInput("theme must be system, light, or dark")),
+            _ => {
+                return Err(ProfileError::InvalidInput(
+                    "theme must be system, light, or dark",
+                ));
+            }
         };
         let mut tx = self.database.begin().await?;
-        let changed = tx.execute(SqlStatement::new(
-            "UPDATE drift_user_preferences SET locale = $1, theme = $2, \
+        let changed = tx
+            .execute(SqlStatement::new(
+                "UPDATE drift_user_preferences SET locale = $1, theme = $2, \
              reduce_motion = $3, compact_mode = $4, updated_at = CURRENT_TIMESTAMP \
              WHERE account_id = $5",
-            vec![
-                SqlValue::Text(locale.clone()),
-                SqlValue::Text(theme.to_owned()),
-                SqlValue::Boolean(preferences.reduce_motion),
-                SqlValue::Boolean(preferences.compact_mode),
-                SqlValue::Uuid(account_id),
-            ],
-        )?).await?;
+                vec![
+                    SqlValue::Text(locale.clone()),
+                    SqlValue::Text(theme.to_owned()),
+                    SqlValue::Boolean(preferences.reduce_motion),
+                    SqlValue::Boolean(preferences.compact_mode),
+                    SqlValue::Uuid(account_id),
+                ],
+            )?)
+            .await?;
         if changed != 1 {
             return Err(ProfileError::NotFound);
         }
-        record_audit(&mut *tx, account_id, account_id, "user.preferences.updated", json!({})).await?;
+        record_audit(
+            &mut *tx,
+            account_id,
+            account_id,
+            "user.preferences.updated",
+            json!({}),
+        )
+        .await?;
         tx.commit().await?;
-        Ok(UserPreferences { locale, ..preferences })
+        Ok(UserPreferences {
+            locale,
+            ..preferences
+        })
     }
 
     /// Send a contact request, or accept a pending request in the reverse direction.
-    pub async fn send_request(&self, account_id: Uuid, target_username: &str) -> Result<(), ProfileError> {
+    pub async fn send_request(
+        &self,
+        account_id: Uuid,
+        target_username: &str,
+    ) -> Result<(), ProfileError> {
         let target = self.account_id_for_username(target_username).await?;
         if target == account_id {
             return Err(ProfileError::Conflict);
@@ -394,9 +460,16 @@ impl ProfileService {
              (requester_id = $2 AND recipient_id = $1) FOR UPDATE",
             vec![SqlValue::Uuid(account_id), SqlValue::Uuid(target)],
         )?).await?;
-        let outgoing = rows.iter().find(|row| uuid_field(row, "requester_id") == Some(account_id));
-        let incoming = rows.iter().find(|row| uuid_field(row, "requester_id") == Some(target));
-        if rows.iter().any(|row| row.get("status").and_then(Value::as_str) == Some("accepted")) {
+        let outgoing = rows
+            .iter()
+            .find(|row| uuid_field(row, "requester_id") == Some(account_id));
+        let incoming = rows
+            .iter()
+            .find(|row| uuid_field(row, "requester_id") == Some(target));
+        if rows
+            .iter()
+            .any(|row| row.get("status").and_then(Value::as_str) == Some("accepted"))
+        {
             return Err(ProfileError::Conflict);
         }
         if let Some(row) = incoming {
@@ -406,17 +479,27 @@ impl ProfileService {
                      WHERE requester_id = $1 AND recipient_id = $2 AND status = 'pending'",
                     vec![SqlValue::Uuid(target), SqlValue::Uuid(account_id)],
                 )?).await?;
-                record_audit(&mut *tx, account_id, target, "relationship.accepted", json!({ "mutual_request": true })).await?;
+                record_audit(
+                    &mut *tx,
+                    account_id,
+                    target,
+                    "relationship.accepted",
+                    json!({ "mutual_request": true }),
+                )
+                .await?;
                 tx.commit().await?;
                 return Ok(());
             }
             return Err(ProfileError::Conflict);
         }
-        let policy = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object('policy', contact_request_policy) \
+        let policy = tx
+            .fetch_optional_json(SqlStatement::new(
+                "SELECT jsonb_build_object('policy', contact_request_policy) \
              FROM drift_user_privacy_settings WHERE account_id = $1",
-            vec![SqlValue::Uuid(target)],
-        )?).await?.ok_or(ProfileError::NotFound)?;
+                vec![SqlValue::Uuid(target)],
+            )?)
+            .await?
+            .ok_or(ProfileError::NotFound)?;
         if policy.get("policy").and_then(Value::as_str) == Some("none") {
             return Err(ProfileError::Conflict);
         }
@@ -435,7 +518,14 @@ impl ProfileService {
                 vec![SqlValue::Uuid(account_id), SqlValue::Uuid(target)],
             )?).await.map_err(map_relationship_error)?;
         }
-        record_audit(&mut *tx, account_id, target, "relationship.requested", json!({})).await?;
+        record_audit(
+            &mut *tx,
+            account_id,
+            target,
+            "relationship.requested",
+            json!({}),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -452,15 +542,17 @@ impl ProfileService {
         lock_accounts(&mut *tx, account_id, requester).await?;
         ensure_not_blocked(&mut *tx, account_id, requester).await?;
         let status = if accept { "accepted" } else { "declined" };
-        let changed = tx.execute(SqlStatement::new(
-            "UPDATE drift_relationships SET status = $1, updated_at = CURRENT_TIMESTAMP \
+        let changed = tx
+            .execute(SqlStatement::new(
+                "UPDATE drift_relationships SET status = $1, updated_at = CURRENT_TIMESTAMP \
              WHERE requester_id = $2 AND recipient_id = $3 AND status = 'pending'",
-            vec![
-                SqlValue::Text(status.to_owned()),
-                SqlValue::Uuid(requester),
-                SqlValue::Uuid(account_id),
-            ],
-        )?).await?;
+                vec![
+                    SqlValue::Text(status.to_owned()),
+                    SqlValue::Uuid(requester),
+                    SqlValue::Uuid(account_id),
+                ],
+            )?)
+            .await?;
         if changed != 1 {
             return Err(ProfileError::NotFound);
         }
@@ -468,15 +560,24 @@ impl ProfileService {
             &mut *tx,
             account_id,
             requester,
-            if accept { "relationship.accepted" } else { "relationship.declined" },
+            if accept {
+                "relationship.accepted"
+            } else {
+                "relationship.declined"
+            },
             json!({}),
-        ).await?;
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 
     /// Cancel an outgoing pending request.
-    pub async fn cancel_request(&self, account_id: Uuid, target_username: &str) -> Result<(), ProfileError> {
+    pub async fn cancel_request(
+        &self,
+        account_id: Uuid,
+        target_username: &str,
+    ) -> Result<(), ProfileError> {
         let target = self.account_id_for_username(target_username).await?;
         let mut tx = self.database.begin().await?;
         lock_accounts(&mut *tx, account_id, target).await?;
@@ -487,13 +588,24 @@ impl ProfileService {
         if changed != 1 {
             return Err(ProfileError::NotFound);
         }
-        record_audit(&mut *tx, account_id, target, "relationship.removed", json!({ "reason": "request_cancelled" })).await?;
+        record_audit(
+            &mut *tx,
+            account_id,
+            target,
+            "relationship.removed",
+            json!({ "reason": "request_cancelled" }),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 
     /// Remove an accepted contact relationship in either direction.
-    pub async fn remove_friend(&self, account_id: Uuid, target_username: &str) -> Result<(), ProfileError> {
+    pub async fn remove_friend(
+        &self,
+        account_id: Uuid,
+        target_username: &str,
+    ) -> Result<(), ProfileError> {
         let target = self.account_id_for_username(target_username).await?;
         let mut tx = self.database.begin().await?;
         lock_accounts(&mut *tx, account_id, target).await?;
@@ -505,13 +617,24 @@ impl ProfileService {
         if changed == 0 {
             return Err(ProfileError::NotFound);
         }
-        record_audit(&mut *tx, account_id, target, "relationship.removed", json!({ "reason": "friend_removed" })).await?;
+        record_audit(
+            &mut *tx,
+            account_id,
+            target,
+            "relationship.removed",
+            json!({ "reason": "friend_removed" }),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 
     /// Block an account and atomically remove requests and accepted relationships.
-    pub async fn block_user(&self, account_id: Uuid, target_username: &str) -> Result<(), ProfileError> {
+    pub async fn block_user(
+        &self,
+        account_id: Uuid,
+        target_username: &str,
+    ) -> Result<(), ProfileError> {
         let target = self.account_id_for_username(target_username).await?;
         if target == account_id {
             return Err(ProfileError::Conflict);
@@ -527,25 +650,46 @@ impl ProfileService {
              (requester_id = $1 AND recipient_id = $2) OR \
              (requester_id = $2 AND recipient_id = $1)",
             vec![SqlValue::Uuid(account_id), SqlValue::Uuid(target)],
-        )?).await?;
-        record_audit(&mut *tx, account_id, target, "relationship.blocked", json!({})).await?;
+        )?)
+        .await?;
+        record_audit(
+            &mut *tx,
+            account_id,
+            target,
+            "relationship.blocked",
+            json!({}),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 
     /// Remove a block owned by the caller.
-    pub async fn unblock_user(&self, account_id: Uuid, target_username: &str) -> Result<(), ProfileError> {
+    pub async fn unblock_user(
+        &self,
+        account_id: Uuid,
+        target_username: &str,
+    ) -> Result<(), ProfileError> {
         let target = self.account_id_for_username(target_username).await?;
         let mut tx = self.database.begin().await?;
         lock_accounts(&mut *tx, account_id, target).await?;
-        let changed = tx.execute(SqlStatement::new(
-            "DELETE FROM drift_user_blocks WHERE blocker_id = $1 AND blocked_id = $2",
-            vec![SqlValue::Uuid(account_id), SqlValue::Uuid(target)],
-        )?).await?;
+        let changed = tx
+            .execute(SqlStatement::new(
+                "DELETE FROM drift_user_blocks WHERE blocker_id = $1 AND blocked_id = $2",
+                vec![SqlValue::Uuid(account_id), SqlValue::Uuid(target)],
+            )?)
+            .await?;
         if changed == 0 {
             return Err(ProfileError::NotFound);
         }
-        record_audit(&mut *tx, account_id, target, "relationship.unblocked", json!({})).await?;
+        record_audit(
+            &mut *tx,
+            account_id,
+            target,
+            "relationship.unblocked",
+            json!({}),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -597,16 +741,21 @@ impl ProfileService {
     }
 
     /// List accounts blocked by the caller.
-    pub async fn blocked_users(&self, account_id: Uuid) -> Result<Vec<RelationshipUser>, ProfileError> {
+    pub async fn blocked_users(
+        &self,
+        account_id: Uuid,
+    ) -> Result<Vec<RelationshipUser>, ProfileError> {
         let mut tx = self.database.begin().await?;
-        let rows = tx.fetch_all_json(SqlStatement::new(
-            "SELECT jsonb_build_object('account_id', a.id, 'username', p.username, \
+        let rows = tx
+            .fetch_all_json(SqlStatement::new(
+                "SELECT jsonb_build_object('account_id', a.id, 'username', p.username, \
              'display_name', a.display_name, 'created_at', b.created_at) \
              FROM drift_user_blocks b JOIN drift_accounts a ON a.id = b.blocked_id \
              JOIN drift_user_profiles p ON p.account_id = a.id \
              WHERE b.blocker_id = $1 AND a.status = 'active' ORDER BY p.username",
-            vec![SqlValue::Uuid(account_id)],
-        )?).await?;
+                vec![SqlValue::Uuid(account_id)],
+            )?)
+            .await?;
         tx.rollback().await?;
         parse_list(rows)
     }
@@ -620,7 +769,11 @@ impl ProfileService {
     ) -> Result<Presence, ProfileError> {
         let state = match state {
             "online" | "idle" | "dnd" | "offline" => state,
-            _ => return Err(ProfileError::InvalidInput("presence state must be online, idle, dnd, or offline")),
+            _ => {
+                return Err(ProfileError::InvalidInput(
+                    "presence state must be online, idle, dnd, or offline",
+                ));
+            }
         };
         let activity = activity.map(validate_activity).transpose()?;
         let mut tx = self.database.begin().await?;
@@ -632,23 +785,40 @@ impl ProfileService {
             tx.execute(SqlStatement::new(
                 "DELETE FROM drift_user_presence WHERE account_id = $1",
                 vec![SqlValue::Uuid(account_id)],
-            )?).await?;
+            )?)
+            .await?;
             if existed {
-                record_audit(&mut *tx, account_id, account_id, "user.presence.updated", json!({ "state": "offline" })).await?;
+                record_audit(
+                    &mut *tx,
+                    account_id,
+                    account_id,
+                    "user.presence.updated",
+                    json!({ "state": "offline" }),
+                )
+                .await?;
             }
             tx.commit().await?;
-            return Ok(Presence { state: "offline".to_owned(), activity: None, expires_at: None });
+            return Ok(Presence {
+                state: "offline".to_owned(),
+                activity: None,
+                expires_at: None,
+            });
         }
-        let previous = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object('state', state, 'activity', activity, \
+        let previous = tx
+            .fetch_optional_json(SqlStatement::new(
+                "SELECT jsonb_build_object('state', state, 'activity', activity, \
              'active', expires_at > CURRENT_TIMESTAMP) \
              FROM drift_user_presence WHERE account_id = $1 FOR UPDATE",
-            vec![SqlValue::Uuid(account_id)],
-        )?).await?;
+                vec![SqlValue::Uuid(account_id)],
+            )?)
+            .await?;
         let changed_state = previous.as_ref().is_none_or(|value| {
             value.get("state").and_then(Value::as_str) != Some(state)
                 || value.get("activity").and_then(Value::as_str) != activity.as_deref()
-                || !value.get("active").and_then(Value::as_bool).unwrap_or(false)
+                || !value
+                    .get("active")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
         });
         tx.execute(SqlStatement::new(
             "INSERT INTO drift_user_presence (account_id, state, activity, expires_at) \
@@ -663,7 +833,14 @@ impl ProfileService {
             ],
         )?).await?;
         if changed_state {
-            record_audit(&mut *tx, account_id, account_id, "user.presence.updated", json!({ "state": state })).await?;
+            record_audit(
+                &mut *tx,
+                account_id,
+                account_id,
+                "user.presence.updated",
+                json!({ "state": state }),
+            )
+            .await?;
         }
         let value = tx.fetch_optional_json(SqlStatement::new(
             "SELECT jsonb_build_object('state', state, 'activity', activity, 'expires_at', expires_at) \
@@ -675,7 +852,11 @@ impl ProfileService {
     }
 
     /// Read presence subject to blocks and the subject's privacy preferences.
-    pub async fn presence(&self, viewer_id: Uuid, username: &str) -> Result<Presence, ProfileError> {
+    pub async fn presence(
+        &self,
+        viewer_id: Uuid,
+        username: &str,
+    ) -> Result<Presence, ProfileError> {
         let username = normalize_username_lookup(username)?;
         let mut tx = self.database.begin().await?;
         let value = tx.fetch_optional_json(SqlStatement::new(
@@ -703,21 +884,48 @@ impl ProfileService {
         )?).await?;
         tx.rollback().await?;
         let value = value.ok_or(ProfileError::NotFound)?;
-        if value.get("blocked").and_then(Value::as_bool).unwrap_or(true) {
+        if value
+            .get("blocked")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+        {
             return Err(ProfileError::NotFound);
         }
         let is_self = uuid_field(&value, "account_id") == Some(viewer_id);
-        let is_friend = value.get("is_friend").and_then(Value::as_bool).unwrap_or(false);
-        let visibility = value.get("profile_visibility").and_then(Value::as_str).unwrap_or("private");
+        let is_friend = value
+            .get("is_friend")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let visibility = value
+            .get("profile_visibility")
+            .and_then(Value::as_str)
+            .unwrap_or("private");
         let visible = is_self || (visibility == "public") || (visibility == "friends" && is_friend);
-        if !visible || (!is_self && !value.get("show_online_status").and_then(Value::as_bool).unwrap_or(false)) {
-            return Ok(Presence { state: "offline".to_owned(), activity: None, expires_at: None });
+        if !visible
+            || (!is_self
+                && !value
+                    .get("show_online_status")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false))
+        {
+            return Ok(Presence {
+                state: "offline".to_owned(),
+                activity: None,
+                expires_at: None,
+            });
         }
-        let presence = value.get("presence").cloned().unwrap_or_else(|| json!({
-            "state": "offline", "activity": null, "expires_at": null
-        }));
+        let presence = value.get("presence").cloned().unwrap_or_else(|| {
+            json!({
+                "state": "offline", "activity": null, "expires_at": null
+            })
+        });
         let mut presence: Presence = parse(presence)?;
-        if !is_self && !value.get("show_activity_status").and_then(Value::as_bool).unwrap_or(false) {
+        if !is_self
+            && !value
+                .get("show_activity_status")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        {
             presence.activity = None;
         }
         Ok(presence)
@@ -726,14 +934,19 @@ impl ProfileService {
     async fn account_id_for_username(&self, username: &str) -> Result<Uuid, ProfileError> {
         let username = normalize_username_lookup(username)?;
         let mut tx = self.database.begin().await?;
-        let value = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object('account_id', p.account_id) \
+        let value = tx
+            .fetch_optional_json(SqlStatement::new(
+                "SELECT jsonb_build_object('account_id', p.account_id) \
              FROM drift_user_profiles p JOIN drift_accounts a ON a.id = p.account_id \
              WHERE p.username = $1 AND a.status = 'active'",
-            vec![SqlValue::Text(username)],
-        )?).await?;
+                vec![SqlValue::Text(username)],
+            )?)
+            .await?;
         tx.rollback().await?;
-        value.as_ref().and_then(|v| uuid_field(v, "account_id")).ok_or(ProfileError::NotFound)
+        value
+            .as_ref()
+            .and_then(|v| uuid_field(v, "account_id"))
+            .ok_or(ProfileError::NotFound)
     }
 }
 
@@ -742,7 +955,11 @@ async fn lock_accounts(
     first: Uuid,
     second: Uuid,
 ) -> Result<(), ProfileError> {
-    let (low, high) = if first.as_bytes() <= second.as_bytes() { (first, second) } else { (second, first) };
+    let (low, high) = if first.as_bytes() <= second.as_bytes() {
+        (first, second)
+    } else {
+        (second, first)
+    };
     for id in [low, high] {
         let locked = tx.fetch_optional_json(SqlStatement::new(
             "SELECT jsonb_build_object('id', id) FROM drift_accounts WHERE id = $1 AND status = 'active' FOR UPDATE",
@@ -765,7 +982,9 @@ async fn ensure_not_blocked(
          WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1) LIMIT 1",
         vec![SqlValue::Uuid(first), SqlValue::Uuid(second)],
     )?).await?;
-    if blocked.is_some() { return Err(ProfileError::NotFound); }
+    if blocked.is_some() {
+        return Err(ProfileError::NotFound);
+    }
     Ok(())
 }
 
@@ -786,7 +1005,8 @@ async fn record_audit(
             SqlValue::Text(action.to_owned()),
             SqlValue::Json(metadata),
         ],
-    )?).await?;
+    )?)
+    .await?;
     Ok(())
 }
 
@@ -795,9 +1015,13 @@ fn validate_username(input: &str) -> Result<String, ProfileError> {
     let bytes = value.as_bytes();
     if !(3..=32).contains(&bytes.len())
         || !bytes[0].is_ascii_lowercase() && !bytes[0].is_ascii_digit()
-        || !bytes.iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
+        || !bytes
+            .iter()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
     {
-        return Err(ProfileError::InvalidInput("username must be 3-32 lowercase letters, digits, or underscores and start with a letter or digit"));
+        return Err(ProfileError::InvalidInput(
+            "username must be 3-32 lowercase letters, digits, or underscores and start with a letter or digit",
+        ));
     }
     Ok(value)
 }
@@ -810,14 +1034,22 @@ fn validate_display_name(input: &str) -> Result<String, ProfileError> {
     let value = input.trim();
     let length = value.chars().count();
     if !(1..=80).contains(&length) || value.chars().any(char::is_control) {
-        return Err(ProfileError::InvalidInput("display name must contain 1-80 visible characters"));
+        return Err(ProfileError::InvalidInput(
+            "display name must contain 1-80 visible characters",
+        ));
     }
     Ok(value.to_owned())
 }
 
 fn validate_bio(input: &str) -> Result<String, ProfileError> {
-    if input.chars().count() > 280 || input.chars().any(|character| character.is_control() && character != '\n' && character != '\t') {
-        return Err(ProfileError::InvalidInput("bio must be at most 280 characters without control characters"));
+    if input.chars().count() > 280
+        || input
+            .chars()
+            .any(|character| character.is_control() && character != '\n' && character != '\t')
+    {
+        return Err(ProfileError::InvalidInput(
+            "bio must be at most 280 characters without control characters",
+        ));
     }
     Ok(input.trim().to_owned())
 }
@@ -825,26 +1057,52 @@ fn validate_bio(input: &str) -> Result<String, ProfileError> {
 fn validate_avatar_url(input: &str) -> Result<String, ProfileError> {
     let value = input.trim();
     if value.len() > 2048 {
-        return Err(ProfileError::InvalidInput("avatar URL must be at most 2048 bytes"));
+        return Err(ProfileError::InvalidInput(
+            "avatar URL must be at most 2048 bytes",
+        ));
     }
-    let parsed = Url::parse(value).map_err(|_| ProfileError::InvalidInput("avatar URL must be an absolute HTTPS URL"))?;
-    if parsed.scheme() != "https" || parsed.host_str().is_none()
-        || !parsed.username().is_empty() || parsed.password().is_some()
+    let parsed = Url::parse(value)
+        .map_err(|_| ProfileError::InvalidInput("avatar URL must be an absolute HTTPS URL"))?;
+    if parsed.scheme() != "https"
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
         || parsed.fragment().is_some()
     {
-        return Err(ProfileError::InvalidInput("avatar URL must use HTTPS without credentials or fragments"));
+        return Err(ProfileError::InvalidInput(
+            "avatar URL must use HTTPS without credentials or fragments",
+        ));
     }
     if let Some(host) = parsed.host_str() {
-        if host.eq_ignore_ascii_case("localhost") || host.ends_with(".localhost") || host.ends_with(".local") {
-            return Err(ProfileError::InvalidInput("avatar URL host is not permitted"));
+        if host.eq_ignore_ascii_case("localhost")
+            || host.ends_with(".localhost")
+            || host.ends_with(".local")
+        {
+            return Err(ProfileError::InvalidInput(
+                "avatar URL host is not permitted",
+            ));
         }
         if let Ok(ip) = host.parse::<IpAddr>() {
             let forbidden = match ip {
-                IpAddr::V4(address) => address.is_private() || address.is_loopback() || address.is_link_local() || address.is_unspecified() || address.is_broadcast(),
-                IpAddr::V6(address) => address.is_loopback() || address.is_unspecified() || address.is_unique_local() || address.is_unicast_link_local() || address.is_multicast(),
+                IpAddr::V4(address) => {
+                    address.is_private()
+                        || address.is_loopback()
+                        || address.is_link_local()
+                        || address.is_unspecified()
+                        || address.is_broadcast()
+                }
+                IpAddr::V6(address) => {
+                    address.is_loopback()
+                        || address.is_unspecified()
+                        || address.is_unique_local()
+                        || address.is_unicast_link_local()
+                        || address.is_multicast()
+                }
             };
             if forbidden {
-                return Err(ProfileError::InvalidInput("avatar URL host is not publicly routable"));
+                return Err(ProfileError::InvalidInput(
+                    "avatar URL host is not publicly routable",
+                ));
             }
         }
     }
@@ -856,13 +1114,14 @@ fn validate_locale(input: &str) -> Result<String, ProfileError> {
     let mut parts = value.split('-');
     let language = parts.next().unwrap_or_default();
     let region = parts.next();
-    let valid_language = (2..=3).contains(&language.len())
-        && language.bytes().all(|byte| byte.is_ascii_lowercase());
-    let valid_region = region.is_none_or(|part| {
-        part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_uppercase())
-    });
+    let valid_language =
+        (2..=3).contains(&language.len()) && language.bytes().all(|byte| byte.is_ascii_lowercase());
+    let valid_region = region
+        .is_none_or(|part| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_uppercase()));
     if !valid_language || !valid_region || parts.next().is_some() {
-        return Err(ProfileError::InvalidInput("locale must be a language tag such as en or en-US"));
+        return Err(ProfileError::InvalidInput(
+            "locale must be a language tag such as en or en-US",
+        ));
     }
     Ok(value.to_owned())
 }
@@ -870,13 +1129,18 @@ fn validate_locale(input: &str) -> Result<String, ProfileError> {
 fn validate_activity(input: &str) -> Result<String, ProfileError> {
     let value = input.trim();
     if value.chars().count() > 128 || value.chars().any(char::is_control) {
-        return Err(ProfileError::InvalidInput("activity must be at most 128 visible characters"));
+        return Err(ProfileError::InvalidInput(
+            "activity must be at most 128 visible characters",
+        ));
     }
     Ok(value.to_owned())
 }
 
 fn uuid_field(value: &Value, field: &str) -> Option<Uuid> {
-    value.get(field).and_then(Value::as_str).and_then(|text| Uuid::parse_str(text).ok())
+    value
+        .get(field)
+        .and_then(Value::as_str)
+        .and_then(|text| Uuid::parse_str(text).ok())
 }
 
 fn parse<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, ProfileError> {
@@ -890,7 +1154,9 @@ fn parse_list<T: for<'de> Deserialize<'de>>(values: Vec<Value>) -> Result<Vec<T>
 fn map_relationship_error(error: DatabaseError) -> ProfileError {
     match &error {
         DatabaseError::Driver(driver)
-            if driver.as_database_error().is_some_and(|database| database.code().as_deref() == Some("23505")) =>
+            if driver
+                .as_database_error()
+                .is_some_and(|database| database.code().as_deref() == Some("23505")) =>
         {
             ProfileError::Conflict
         }
@@ -901,7 +1167,9 @@ fn map_relationship_error(error: DatabaseError) -> ProfileError {
 fn map_database_error(error: DatabaseError) -> ProfileError {
     match &error {
         DatabaseError::Driver(driver)
-            if driver.as_database_error().is_some_and(|database| database.code().as_deref() == Some("23505")) =>
+            if driver
+                .as_database_error()
+                .is_some_and(|database| database.code().as_deref() == Some("23505")) =>
         {
             ProfileError::UsernameUnavailable
         }
@@ -915,7 +1183,10 @@ mod tests {
 
     #[test]
     fn username_validation_normalizes_case_and_rejects_reserved_shapes() {
-        assert_eq!(validate_username(" Drift_User ").ok().as_deref(), Some("drift_user"));
+        assert_eq!(
+            validate_username(" Drift_User ").ok().as_deref(),
+            Some("drift_user")
+        );
         assert!(validate_username("ab").is_err());
         assert!(validate_username("_drift").is_err());
         assert!(validate_username("drift-user").is_err());
@@ -924,7 +1195,10 @@ mod tests {
 
     #[test]
     fn profile_fields_enforce_limits_and_reject_control_characters() {
-        assert_eq!(validate_display_name(" Drift ").ok().as_deref(), Some("Drift"));
+        assert_eq!(
+            validate_display_name(" Drift ").ok().as_deref(),
+            Some("Drift")
+        );
         assert!(validate_display_name("bad\nname").is_err());
         assert!(validate_bio(&"x".repeat(281)).is_err());
         assert!(validate_bio("hello\nworld").is_ok());
@@ -961,8 +1235,12 @@ mod tests {
 
         let alice_email = format!("phase04-alice-{}@example.test", Uuid::new_v4());
         let bob_email = format!("phase04-bob-{}@example.test", Uuid::new_v4());
-        let alice = identity.register(&alice_email, "Alice Original", "alice-password-long-enough").await?;
-        let bob = identity.register(&bob_email, "Bob Original", "bob-password-long-enough").await?;
+        let alice = identity
+            .register(&alice_email, "Alice Original", "alice-password-long-enough")
+            .await?;
+        let bob = identity
+            .register(&bob_email, "Bob Original", "bob-password-long-enough")
+            .await?;
         let alice_id = alice.account.id;
         let bob_id = bob.account.id;
 
@@ -970,18 +1248,28 @@ mod tests {
         assert_eq!(initial_profile.display_name, "Alice Original");
         assert_eq!(initial_profile.username.len(), 32);
 
-        let alice_profile = service.update_profile(
-            alice_id, "Alice_DRIFT", "Alice", "Building a better platform",
-            Some("https://cdn.example.test/alice.webp"),
-        ).await?;
-        let bob_profile = service.update_profile(
-            bob_id, "Bob_DRIFT", "Bob", "Hello from DRIFT", None,
-        ).await?;
+        let alice_profile = service
+            .update_profile(
+                alice_id,
+                "Alice_DRIFT",
+                "Alice",
+                "Building a better platform",
+                Some("https://cdn.example.test/alice.webp"),
+            )
+            .await?;
+        let bob_profile = service
+            .update_profile(bob_id, "Bob_DRIFT", "Bob", "Hello from DRIFT", None)
+            .await?;
         assert_eq!(alice_profile.username, "alice_drift");
         assert_eq!(bob_profile.username, "bob_drift");
-        assert_eq!(alice_profile.avatar_url.as_deref(), Some("https://cdn.example.test/alice.webp"));
+        assert_eq!(
+            alice_profile.avatar_url.as_deref(),
+            Some("https://cdn.example.test/alice.webp")
+        );
         assert!(matches!(
-            service.update_profile(bob_id, "alice_drift", "Bob", "", None).await,
+            service
+                .update_profile(bob_id, "alice_drift", "Bob", "", None)
+                .await,
             Err(ProfileError::UsernameUnavailable)
         ));
         assert_eq!(service.my_profile(bob_id).await?.username, "bob_drift");
@@ -1002,9 +1290,20 @@ mod tests {
         service.update_privacy(bob_id, bob_privacy.clone()).await?;
 
         service.send_request(alice_id, "bob_drift").await?;
-        assert_eq!(service.relationships(bob_id).await?.incoming_requests.len(), 1);
-        service.respond_request(bob_id, "alice_drift", false).await?;
-        assert!(service.relationships(alice_id).await?.outgoing_requests.is_empty());
+        assert_eq!(
+            service.relationships(bob_id).await?.incoming_requests.len(),
+            1
+        );
+        service
+            .respond_request(bob_id, "alice_drift", false)
+            .await?;
+        assert!(
+            service
+                .relationships(alice_id)
+                .await?
+                .outgoing_requests
+                .is_empty()
+        );
         service.send_request(alice_id, "bob_drift").await?;
         let incoming = service.relationships(bob_id).await?;
         assert_eq!(incoming.incoming_requests.len(), 1);
@@ -1018,10 +1317,14 @@ mod tests {
             reduce_motion: true,
             compact_mode: true,
         };
-        service.update_preferences(alice_id, preferences.clone()).await?;
+        service
+            .update_preferences(alice_id, preferences.clone())
+            .await?;
         assert_eq!(service.preferences(alice_id).await?, preferences);
 
-        let online = service.set_presence(alice_id, "online", Some("Building DRIFT")).await?;
+        let online = service
+            .set_presence(alice_id, "online", Some("Building DRIFT"))
+            .await?;
         assert_eq!(online.state, "online");
         let visible = service.presence(bob_id, "alice_drift").await?;
         assert_eq!(visible.state, "online");
@@ -1048,16 +1351,27 @@ mod tests {
             service.public_profile(bob_id, "alice_drift").await,
             Err(ProfileError::NotFound)
         ));
-        assert_eq!(service.public_profile(alice_id, "alice_drift").await?.account_id, alice_id);
+        assert_eq!(
+            service
+                .public_profile(alice_id, "alice_drift")
+                .await?
+                .account_id,
+            alice_id
+        );
 
         service.set_presence(alice_id, "offline", None).await?;
-        assert_eq!(service.presence(alice_id, "alice_drift").await?.state, "offline");
+        assert_eq!(
+            service.presence(alice_id, "alice_drift").await?.state,
+            "offline"
+        );
 
         let mut cleanup = database.begin().await?;
-        cleanup.execute(SqlStatement::new(
-            "DELETE FROM drift_accounts WHERE id IN ($1, $2)",
-            vec![SqlValue::Uuid(alice_id), SqlValue::Uuid(bob_id)],
-        )?).await?;
+        cleanup
+            .execute(SqlStatement::new(
+                "DELETE FROM drift_accounts WHERE id IN ($1, $2)",
+                vec![SqlValue::Uuid(alice_id), SqlValue::Uuid(bob_id)],
+            )?)
+            .await?;
         cleanup.commit().await?;
         Ok(())
     }
