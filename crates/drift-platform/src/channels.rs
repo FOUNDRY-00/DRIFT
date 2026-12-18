@@ -40,7 +40,7 @@ pub const INVITE_MEMBERS: i64 = 1 << 9;
 /// Permission bit: view security and administration audit history.
 pub const VIEW_AUDIT_LOG: i64 = 1 << 10;
 /// Permission bit: bypass all channel permissions. Only the workspace owner may grant it.
-pub const ADMINISTRATOR: i64 = 1 << 60;
+pub const ADMINISTRATOR: i64 = 1 << 11;
 const CHANNEL_OVERRIDE_PERMISSIONS: i64 =
     VIEW_CHANNEL | SEND_MESSAGES | MANAGE_MESSAGES | CONNECT | SPEAK;
 const KNOWN_PERMISSIONS: i64 = VIEW_CHANNEL
