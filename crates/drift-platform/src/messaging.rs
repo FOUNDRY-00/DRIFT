@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -299,7 +299,9 @@ impl MessageService {
         if bool_field(&existing, "deleted")? {
             return Err(MessageError::NotFound);
         }
-        if uuid_field(&existing, "author_id")? != account_id && !has_permission(&channel, MANAGE_MESSAGES) {
+        if uuid_field(&existing, "author_id")? != account_id
+            && !has_permission(&channel, MANAGE_MESSAGES)
+        {
             return Err(MessageError::Forbidden);
         }
         tx.execute(SqlStatement::new(
@@ -740,7 +742,14 @@ mod tests {
             .await?;
         assert_eq!(edited.content, "edited durable message");
         let retry_after_edit = messages
-            .send(member_id, &slug, channel.id, nonce, "first durable message", None)
+            .send(
+                member_id,
+                &slug,
+                channel.id,
+                nonce,
+                "first durable message",
+                None,
+            )
             .await?;
         assert_eq!(retry_after_edit.id, first.id);
         assert_eq!(retry_after_edit.content, "edited durable message");
@@ -753,11 +762,9 @@ mod tests {
         let deleted = messages
             .list(member_id, &slug, channel.id, None, Some(10))
             .await?;
-        assert!(
-            deleted.items.iter().any(|message| message.id == first.id
-                && message.deleted
-                && message.content.is_empty())
-        );
+        assert!(deleted.items.iter().any(|message| message.id == first.id
+            && message.deleted
+            && message.content.is_empty()));
         assert!(matches!(
             messages
                 .list(Uuid::new_v4(), &slug, channel.id, None, None)
