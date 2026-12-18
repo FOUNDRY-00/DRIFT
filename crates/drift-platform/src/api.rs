@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::{
     channels::{
         Channel, ChannelCategory, ChannelError, ChannelKind, ChannelService, CommunityRole,
+        CreateChannelInput, RoleInput, UpdateChannelInput,
     },
     communities::{
         Community, CommunityError, CommunityInvitation, CommunityMember, CommunityService,
