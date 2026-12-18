@@ -1231,7 +1231,10 @@ mod tests {
         let app = router(health, EventBus::default(), identity, profiles, communities);
         let mut request = Request::new(Body::empty());
         *request.uri_mut() = axum::http::Uri::from_static("/api/v1/communities/mine");
-        let response = app.oneshot(request).await.unwrap();
+        let response = match app.oneshot(request).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
 
