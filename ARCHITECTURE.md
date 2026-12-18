@@ -16,16 +16,33 @@ The drift-foundation crate owns cross-cutting primitives only:
 
 It does not own domain behavior, persistence, networking, identity workflows, or application startup.
 
+## Phase 02 platform runtime
+
+The drift-platform crate owns process orchestration and infrastructure adapters:
+
+- Application bootstrap validates configuration, installs telemetry, connects PostgreSQL, applies migrations, registers modules, and starts the HTTP listener.
+- Module contracts define registration, startup, and shutdown hooks. The registry validates dependency declarations, starts in topological order, rolls back partial startup, and stops in reverse order.
+- ServiceRegistry provides explicit typed in-process contracts. Modules do not discover each other through global mutable state.
+- The HTTP API is versioned under /api/v1. Request middleware generates a correlation ID, adds response headers, emits structured request logs, and publishes a completion event.
+- Database and DatabaseTransaction are object-safe persistence boundaries. PostgreSQL is the first adapter; parameter values are bound separately from developer-owned SQL text.
+- SQLx migrations are embedded and applied before the listener binds.
+- EventBus provides bounded process-local broadcast with versioned envelopes, unique event IDs, sequence numbers, timestamps, and optional correlation IDs. It is not durable.
+- TaskSupervisor owns background tasks and coordinates cancellation and bounded joining.
+- Liveness is independent of dependencies; readiness checks PostgreSQL.
+
 ## Dependency direction
 
-Application and domain modules may depend on foundation contracts. Foundation must not depend on domain modules. Cyclic dependencies and business rules in shared utilities are prohibited.
+Application and domain modules may depend on foundation contracts and platform interfaces. Foundation must not depend on domain modules. Cyclic dependencies and business rules in shared utilities are prohibited. The platform runtime owns adapters; future domain modules own their data and repository contracts.
 
-## Technology baseline
+## Technology decisions
 
 - Backend language: stable Rust.
-- Package and dependency boundary: Cargo workspace.
-- PostgreSQL, HTTP framework, async runtime, and realtime transport are deferred to Phase 02 architecture evaluation.
-- The configured bind address is metadata only; Phase 01 starts no listener.
+- HTTP runtime: Axum on Tokio.
+- Persistence: PostgreSQL through SQLx, behind a DRIFT-owned database interface.
+- API: DRIFT-owned versioned REST routes.
+- Event lifecycle: in-process broadcast in this phase; durable delivery requires a future outbox design.
+- PostgreSQL, HTTP framework, and async runtime selection is recorded in ADR 0002.
+- The configured bind address is now used by the Phase 02 executable; it is no longer metadata-only.
 
 ## Evolution rules
 
