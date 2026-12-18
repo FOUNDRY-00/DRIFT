@@ -30,6 +30,19 @@ The drift-platform crate owns process orchestration and infrastructure adapters:
 - TaskSupervisor owns background tasks and coordinates cancellation and bounded joining.
 - Liveness is independent of dependencies; readiness checks PostgreSQL.
 
+## Phase 03 identity module
+
+The identity module owns account registration, password credentials, bearer sessions, and identity lifecycle audit records. It is registered through the Phase 02 module lifecycle and depends on the platform database interface rather than the SQLx pool.
+
+- Accounts use normalized unique email addresses and public account projections that never include credential material.
+- Passwords are stored as Argon2id hashes and are processed on Tokio's blocking pool.
+- Sessions use opaque 256-bit random bearer tokens. Only token digests are persisted; expiry and revocation are checked against PostgreSQL.
+- Password changes revoke every active session for that account.
+- Identity lifecycle audit events are durable PostgreSQL records and exclude secrets.
+- The API exposes registration, login, logout, current-account, and password-change routes under /api/v1.
+
+Email verification delivery, password recovery, MFA, federation, role/permission authorization, and trusted-edge rate limiting are intentionally separate capabilities. Unverified accounts are marked explicitly; workflows requiring proof of email ownership must check that flag.
+
 ## Dependency direction
 
 Application and domain modules may depend on foundation contracts and platform interfaces. Foundation must not depend on domain modules. Cyclic dependencies and business rules in shared utilities are prohibited. The platform runtime owns adapters; future domain modules own their data and repository contracts.
