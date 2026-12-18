@@ -433,7 +433,7 @@ impl ProfileService {
             tx.execute(SqlStatement::new(
                 "INSERT INTO drift_relationships (requester_id, recipient_id, status) VALUES ($1, $2, 'pending')",
                 vec![SqlValue::Uuid(account_id), SqlValue::Uuid(target)],
-            )?).await.map_err(map_database_error)?;
+            )?).await.map_err(map_relationship_error)?;
         }
         record_audit(&mut *tx, account_id, target, "relationship.requested", json!({})).await?;
         tx.commit().await?;
@@ -878,6 +878,17 @@ fn parse<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, ProfileError> 
 
 fn parse_list<T: for<'de> Deserialize<'de>>(values: Vec<Value>) -> Result<Vec<T>, ProfileError> {
     values.into_iter().map(parse).collect()
+}
+
+fn map_relationship_error(error: DatabaseError) -> ProfileError {
+    match &error {
+        DatabaseError::Driver(driver)
+            if driver.as_database_error().is_some_and(|database| database.code().as_deref() == Some("23505")) =>
+        {
+            ProfileError::Conflict
+        }
+        _ => ProfileError::Database(error),
+    }
 }
 
 fn map_database_error(error: DatabaseError) -> ProfileError {
