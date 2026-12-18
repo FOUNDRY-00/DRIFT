@@ -34,6 +34,7 @@
 - [x] API reference, README, roadmap, changelog, security policy, and ADR 0006 updated.
 - [x] Unit tests for permission override precedence, bitset validation, role colors, channel names, and administrator bit isolation.
 - [x] API authentication test for channel routes.
+- [x] PostgreSQL integration scenario for role inheritance, private channel visibility, hierarchy limits, and archive/restore.
 
 ## API contract
 
@@ -65,7 +66,7 @@ All routes require an active bearer session. Authorization is enforced in Channe
 
 ## Verification status
 
-**Implementation recorded; automated verification pending.** This report must be updated with actual final-head evidence after formatting, Clippy, workspace tests, and live PostgreSQL integration tests complete. No production deployment is claimed.
+**Rust formatting has been applied; Clippy, workspace tests, and live PostgreSQL integration verification are pending.** This report must be updated with actual final-head evidence after formatting, Clippy, workspace tests, and live PostgreSQL integration tests complete. No production deployment is claimed.
 
 Required commands:
 
