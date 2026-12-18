@@ -47,6 +47,7 @@
 | PUT/DELETE | /api/v1/communities/{slug}/categories/{category_id} | Update/delete category |
 | GET/POST | /api/v1/communities/{slug}/roles | List/create roles |
 | PUT/DELETE | /api/v1/communities/{slug}/roles/{role_id} | Update/delete custom role |
+| GET | /api/v1/communities/{slug}/members/{username}/roles | List assigned roles |
 | PUT/DELETE | /api/v1/communities/{slug}/members/{username}/roles/{role_id} | Assign/unassign role |
 | PUT/DELETE | /api/v1/communities/{slug}/channels/{channel_id}/permissions/{role_id} | Set/reset role override |
 
