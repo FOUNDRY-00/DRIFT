@@ -7,8 +7,9 @@ This file tracks repository execution status. The master build directive remains
 | 00 | Governance and architecture | Initial repository documents established; review open |
 | 01 | Workspace, configuration, logging, errors, shared types, versioning, dependencies, CI, formatting, static analysis, tests | Implementation committed; acceptance open pending verified lockfile and clean locked build |
 | 02 | Bootstrap, module registration, internal contracts, API and event lifecycles, persistence and transactions, tasks, health, shutdown | Merged to main; CI and live PostgreSQL integration verified |
-| 03 | Accounts and authentication | Implementation CI-verified; PR #2 ready for review; public-deployment hardening gates remain open |
-| 04–20 | Platform capabilities, clients, infrastructure, security, and release | Not started |
+| 03 | Accounts and authentication | Merged to main; CI and live PostgreSQL identity lifecycle tests passed; public-deployment hardening gates remain open |
+| 04 | Users and relationships | Implementation underway on phase-04/users-relationships; CI and PostgreSQL acceptance pending |
+| 05–20 | Platform capabilities, clients, infrastructure, security, and release | Not started |
 
 ## Phase 01 completion gate
 
