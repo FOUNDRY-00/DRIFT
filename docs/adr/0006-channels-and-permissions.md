@@ -37,7 +37,7 @@ Phase 05 established durable communities/workspaces and owner/admin/member membe
 | MANAGE_COMMUNITY | 256 |
 | INVITE_MEMBERS | 512 |
 | VIEW_AUDIT_LOG | 1024 |
-| ADMINISTRATOR | 1152921504606846976 |
+| ADMINISTRATOR | 2048 |
 
 ## Consequences
 
