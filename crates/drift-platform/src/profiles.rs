@@ -939,6 +939,10 @@ mod tests {
         let alice_id = alice.account.id;
         let bob_id = bob.account.id;
 
+        let initial_profile = service.my_profile(alice_id).await?;
+        assert_eq!(initial_profile.display_name, "Alice Original");
+        assert_eq!(initial_profile.username.len(), 32);
+
         let alice_profile = service.update_profile(
             alice_id, "Alice_DRIFT", "Alice", "Building a better platform",
             Some("https://cdn.example.test/alice.webp"),
