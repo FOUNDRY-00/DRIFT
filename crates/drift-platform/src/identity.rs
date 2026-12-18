@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::persistence::{Database, DatabaseError, DatabaseTransaction, SqlStatement, SqlValue};
 
 /// Lifetime of an issued opaque bearer session, in seconds.
-pub const SESSION_TTL_SECS: u64 = 30 * 24 * 60 * 60;
+pub const SESSION_TTL_SECS: u64 = 7 * 24 * 60 * 60;
 const MIN_PASSWORD_BYTES: usize = 15;
 const MAX_PASSWORD_BYTES: usize = 128;
 const MAX_EMAIL_BYTES: usize = 254;
@@ -90,6 +90,9 @@ impl IdentityService {
     /// Construct the identity service over the shared persistence abstraction.
     #[must_use]
     pub fn new(database: Arc<dyn Database>) -> Self {
+        // Initialize the dummy verifier during startup so the first unknown
+        // account lookup does not incur an extra one-time hash-generation cost.
+        let _ = dummy_password_hash();
         Self { database }
     }
 
