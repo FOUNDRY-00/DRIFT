@@ -174,6 +174,10 @@ pub fn router(
             get(get_channel).put(update_channel).delete(archive_channel),
         )
         .route(
+            "/api/v1/communities/{slug}/channels/{channel_id}/restore",
+            post(restore_channel),
+        )
+        .route(
             "/api/v1/communities/{slug}/categories",
             post(create_category),
         )
@@ -1066,6 +1070,12 @@ async fn archive_channel(State(state): State<ApiState>, headers: HeaderMap, Path
     state.channels.archive_channel(account.id, &slug, channel_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
+async fn restore_channel(State(state): State<ApiState>, headers: HeaderMap, Path((slug, channel_id)): Path<(String, Uuid)>) -> Result<StatusCode, ChannelApiError> {
+    let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?).await.map_err(|_| ChannelApiError::Unauthorized)?;
+    state.channels.restore_channel(account.id, &slug, channel_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn create_category(State(state): State<ApiState>, headers: HeaderMap, Path(slug): Path<String>, Json(request): Json<CategoryRequest>) -> Result<(StatusCode, Json<ChannelCategory>), ChannelApiError> {
     let account = state.identity.authenticate(bearer_token(&headers).map_err(|_| ChannelApiError::Unauthorized)?).await.map_err(|_| ChannelApiError::Unauthorized)?;
     let category = state.channels.create_category(account.id, &slug, &request.name, request.position).await?;
