@@ -267,7 +267,9 @@ impl ChannelService {
                 channels.push(Channel { can_view: true, can_send, ..channel });
             }
         }
-        let categories = categories.into_iter().map(parse_category).collect::<Result<Vec<_>, _>>()?;
+        let visible_category_ids = channels.iter().filter_map(|channel| channel.category_id).collect::<Vec<_>>();
+        let categories = categories.into_iter().map(parse_category).collect::<Result<Vec<_>, _>>()?
+            .into_iter().filter(|category| visible_category_ids.contains(&category.id)).collect();
         tx.rollback().await?;
         Ok((categories, channels))
     }
@@ -276,12 +278,13 @@ impl ChannelService {
     pub async fn get_channel(
         &self,
         account_id: Uuid,
+        slug: &str,
         channel_id: Uuid,
     ) -> Result<Channel, ChannelError> {
         let mut tx = self.database.begin().await?;
         let row = tx.fetch_optional_json(SqlStatement::new(
-            "SELECT jsonb_build_object('id', ch.id, 'community_id', ch.community_id, 'category_id', ch.category_id, 'name', ch.name, 'topic', ch.topic, 'kind', ch.kind, 'position', ch.position, 'archived', ch.archived, 'created_at', ch.created_at::TEXT, 'updated_at', ch.updated_at::TEXT, 'community_status', c.status) FROM drift_channels ch JOIN drift_communities c ON c.id = ch.community_id WHERE ch.id = $1 AND ch.archived = FALSE AND c.status = 'active'",
-            vec![SqlValue::Uuid(channel_id)],
+            "SELECT jsonb_build_object('id', ch.id, 'community_id', ch.community_id, 'category_id', ch.category_id, 'name', ch.name, 'topic', ch.topic, 'kind', ch.kind, 'position', ch.position, 'archived', ch.archived, 'created_at', ch.created_at::TEXT, 'updated_at', ch.updated_at::TEXT, 'community_status', c.status) FROM drift_channels ch JOIN drift_communities c ON c.id = ch.community_id WHERE ch.id = $1 AND c.slug = $2 AND ch.archived = FALSE AND c.status = 'active'",
+            vec![SqlValue::Uuid(channel_id), SqlValue::Text(validate_slug(slug)?)],
         )?).await?.ok_or(ChannelError::NotFound)?;
         let community_id = uuid_field(&row, "community_id")?;
         require_member(&mut *tx, community_id, account_id).await?;
@@ -483,9 +486,7 @@ impl ChannelService {
         let community = community_by_slug(&mut *tx, slug, true).await?;
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_ROLES).await?;
-        if permissions & ADMINISTRATOR != 0 && community.owner_id != actor_id {
-            return Err(ChannelError::Forbidden);
-        }
+        self.validate_role_grant(&mut *tx, community.id, actor_id, position, permissions).await?;
         let row = tx.fetch_optional_json(SqlStatement::new("INSERT INTO drift_community_roles (id, community_id, name, color, position, permissions) VALUES ($1, $2, $3, NULLIF($4, ''), $5::INTEGER, $6) RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'name', name, 'color', color, 'position', position, 'permissions', permissions, 'is_default', is_default, 'created_at', created_at::TEXT)", vec![SqlValue::Uuid(Uuid::new_v4()), SqlValue::Uuid(community.id), SqlValue::Text(name), color.map_or(SqlValue::Text(String::new()), SqlValue::Text), SqlValue::I64(i64::from(position)), SqlValue::I64(permissions)])?).await.map_err(map_conflict)?.ok_or_else(|| ChannelError::InvalidStoredData("role insert returned no row".into()))?;
         let role = parse_role(row)?;
         record_audit(&mut *tx, community.id, actor_id, "role.created", json!({"role_id": role.id, "permissions": permissions})).await?;
@@ -511,9 +512,8 @@ impl ChannelService {
         let community = community_by_slug(&mut *tx, slug, true).await?;
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_ROLES).await?;
-        if permissions & ADMINISTRATOR != 0 && community.owner_id != actor_id {
-            return Err(ChannelError::Forbidden);
-        }
+        self.validate_role_grant(&mut *tx, community.id, actor_id, position, permissions).await?;
+        self.require_role_authority(&mut *tx, community.id, actor_id, role_id).await?;
         let row = tx.fetch_optional_json(SqlStatement::new("UPDATE drift_community_roles SET name = $3, color = NULLIF($4, ''), position = $5::INTEGER, permissions = $6 WHERE id = $1 AND community_id = $2 AND is_default = FALSE RETURNING jsonb_build_object('id', id, 'community_id', community_id, 'name', name, 'color', color, 'position', position, 'permissions', permissions, 'is_default', is_default, 'created_at', created_at::TEXT)", vec![SqlValue::Uuid(role_id), SqlValue::Uuid(community.id), SqlValue::Text(name), color.map_or(SqlValue::Text(String::new()), SqlValue::Text), SqlValue::I64(i64::from(position)), SqlValue::I64(permissions)])?).await.map_err(map_conflict)?.ok_or(ChannelError::NotFound)?;
         let role = parse_role(row)?;
         record_audit(&mut *tx, community.id, actor_id, "role.updated", json!({"role_id": role_id, "permissions": permissions})).await?;
@@ -527,6 +527,7 @@ impl ChannelService {
         let community = community_by_slug(&mut *tx, slug, true).await?;
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_ROLES).await?;
+        self.require_role_authority(&mut *tx, community.id, actor_id, role_id).await?;
         let changed = tx.execute(SqlStatement::new("DELETE FROM drift_community_roles WHERE id = $1 AND community_id = $2 AND is_default = FALSE", vec![SqlValue::Uuid(role_id), SqlValue::Uuid(community.id)])?).await?;
         if changed == 0 { return Err(ChannelError::NotFound); }
         record_audit(&mut *tx, community.id, actor_id, "role.deleted", json!({"role_id": role_id})).await?;
@@ -543,9 +544,11 @@ impl ChannelService {
         let target = tx.fetch_optional_json(SqlStatement::new("SELECT jsonb_build_object('id', a.id) FROM drift_accounts a JOIN drift_profiles p ON p.account_id = a.id WHERE p.username = $1 AND a.status = 'active'", vec![SqlValue::Text(username.to_owned())])?).await?.ok_or(ChannelError::NotFound)?;
         let target_id = uuid_field(&target, "id")?;
         if target_id == community.owner_id { return Err(ChannelError::Conflict); }
-        let role = tx.fetch_optional_json(SqlStatement::new("SELECT jsonb_build_object('id', id, 'permissions', permissions, 'is_default', is_default) FROM drift_community_roles WHERE id = $1 AND community_id = $2", vec![SqlValue::Uuid(role_id), SqlValue::Uuid(community.id)])?).await?.ok_or(ChannelError::NotFound)?;
+        let role = tx.fetch_optional_json(SqlStatement::new("SELECT jsonb_build_object('id', id, 'permissions', permissions, 'position', position, 'is_default', is_default) FROM drift_community_roles WHERE id = $1 AND community_id = $2", vec![SqlValue::Uuid(role_id), SqlValue::Uuid(community.id)])?).await?.ok_or(ChannelError::NotFound)?;
         if bool_field(&role, "is_default")? { return Err(ChannelError::InvalidInput("the @everyone role is implicit and cannot be assigned")); }
-        if i64_field(&role, "permissions")? & ADMINISTRATOR != 0 && community.owner_id != actor_id { return Err(ChannelError::Forbidden); }
+        self.require_role_authority(&mut *tx, community.id, actor_id, role_id).await?;
+        let authority = self.role_authority(&mut *tx, community.id, actor_id).await?;
+        if !authority.owner && i64_field(&role, "permissions")? & !authority.permissions != 0 { return Err(ChannelError::Forbidden); }
         let inserted = tx.execute(SqlStatement::new("INSERT INTO drift_member_roles (community_id, account_id, role_id) SELECT $1, $2, $3 WHERE EXISTS (SELECT 1 FROM drift_community_members WHERE community_id = $1 AND account_id = $2) ON CONFLICT DO NOTHING", vec![SqlValue::Uuid(community.id), SqlValue::Uuid(target_id), SqlValue::Uuid(role_id)])?).await?;
         if inserted == 0 { return Err(ChannelError::NotFound); }
         record_audit(&mut *tx, community.id, actor_id, "role.assigned", json!({"role_id": role_id, "account_id": target_id})).await?;
@@ -561,6 +564,7 @@ impl ChannelService {
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_ROLES).await?;
         let target = tx.fetch_optional_json(SqlStatement::new("SELECT jsonb_build_object('id', a.id) FROM drift_accounts a JOIN drift_profiles p ON p.account_id = a.id WHERE p.username = $1 AND a.status = 'active'", vec![SqlValue::Text(username.to_owned())])?).await?.ok_or(ChannelError::NotFound)?;
         let target_id = uuid_field(&target, "id")?;
+        self.require_role_authority(&mut *tx, community.id, actor_id, role_id).await?;
         let changed = tx.execute(SqlStatement::new("DELETE FROM drift_member_roles WHERE community_id = $1 AND account_id = $2 AND role_id = $3", vec![SqlValue::Uuid(community.id), SqlValue::Uuid(target_id), SqlValue::Uuid(role_id)])?).await?;
         if changed == 0 { return Err(ChannelError::NotFound); }
         record_audit(&mut *tx, community.id, actor_id, "role.unassigned", json!({"role_id": role_id, "account_id": target_id})).await?;
@@ -577,6 +581,7 @@ impl ChannelService {
         let community = community_by_slug(&mut *tx, slug, true).await?;
         require_active(&community)?;
         self.require_workspace_permission(&mut *tx, community.id, actor_id, MANAGE_ROLES).await?;
+        self.require_role_authority(&mut *tx, community.id, actor_id, role_id).await?;
         let valid = tx.fetch_optional_json(SqlStatement::new("SELECT jsonb_build_object('id', ch.id) FROM drift_channels ch JOIN drift_community_roles r ON r.community_id = ch.community_id WHERE ch.id = $1 AND r.id = $2 AND ch.community_id = $3 AND ch.archived = FALSE", vec![SqlValue::Uuid(channel_id), SqlValue::Uuid(role_id), SqlValue::Uuid(community.id)])?).await?.is_some();
         if !valid { return Err(ChannelError::NotFound); }
         tx.execute(SqlStatement::new("INSERT INTO drift_channel_role_overrides (channel_id, role_id, allow_permissions, deny_permissions) VALUES ($1, $2, $3, $4) ON CONFLICT (channel_id, role_id) DO UPDATE SET allow_permissions = EXCLUDED.allow_permissions, deny_permissions = EXCLUDED.deny_permissions", vec![SqlValue::Uuid(channel_id), SqlValue::Uuid(role_id), SqlValue::I64(allow), SqlValue::I64(deny)])?).await?;
@@ -633,6 +638,42 @@ impl ChannelService {
         Ok(effective & permission == permission)
     }
 
+    async fn role_authority(&self, tx: &mut dyn DatabaseTransaction, community_id: Uuid, actor_id: Uuid) -> Result<RoleAuthority, ChannelError> {
+        let row = tx.fetch_optional_json(SqlStatement::new(
+            "SELECT jsonb_build_object('owner', c.owner_id = $2, 'max_position', COALESCE(max(r.position), -1), 'permissions', COALESCE(bit_or(r.permissions), 0) | CASE WHEN cm.role = 'admin' THEN $3 ELSE 0 END) FROM drift_communities c LEFT JOIN drift_community_members cm ON cm.community_id = c.id AND cm.account_id = $2 LEFT JOIN drift_community_roles r ON r.community_id = c.id AND (r.is_default OR EXISTS (SELECT 1 FROM drift_member_roles mr WHERE mr.community_id = c.id AND mr.account_id = $2 AND mr.role_id = r.id)) WHERE c.id = $1 GROUP BY c.owner_id, cm.role",
+            vec![SqlValue::Uuid(community_id), SqlValue::Uuid(actor_id), SqlValue::I64(LEGACY_ADMIN_PERMISSIONS)],
+        )?).await?.ok_or(ChannelError::NotFound)?;
+        if !bool_field(&row, "owner")? && i64_field(&row, "permissions")? & MANAGE_ROLES == 0 {
+            return Err(ChannelError::Forbidden);
+        }
+        Ok(RoleAuthority {
+            owner: bool_field(&row, "owner")?,
+            max_position: i64_field(&row, "max_position")?.try_into().map_err(|_| ChannelError::InvalidStoredData("role hierarchy position overflow".into()))?,
+            permissions: i64_field(&row, "permissions")?,
+        })
+    }
+
+    async fn require_role_authority(&self, tx: &mut dyn DatabaseTransaction, community_id: Uuid, actor_id: Uuid, role_id: Uuid) -> Result<(), ChannelError> {
+        let role = tx.fetch_optional_json(SqlStatement::new(
+            "SELECT jsonb_build_object('position', position, 'is_default', is_default) FROM drift_community_roles WHERE community_id = $1 AND id = $2",
+            vec![SqlValue::Uuid(community_id), SqlValue::Uuid(role_id)],
+        )?).await?.ok_or(ChannelError::NotFound)?;
+        if bool_field(&role, "is_default")? { return Err(ChannelError::Forbidden); }
+        let authority = self.role_authority(tx, community_id, actor_id).await?;
+        if !authority.owner && i64_field(&role, "position")? >= i64::from(authority.max_position) {
+            return Err(ChannelError::Forbidden);
+        }
+        Ok(())
+    }
+
+    async fn validate_role_grant(&self, tx: &mut dyn DatabaseTransaction, community_id: Uuid, actor_id: Uuid, position: i32, permissions: i64) -> Result<(), ChannelError> {
+        let authority = self.role_authority(tx, community_id, actor_id).await?;
+        if !authority.owner && (position >= authority.max_position || permissions & !authority.permissions != 0 || permissions & ADMINISTRATOR != 0) {
+            return Err(ChannelError::Forbidden);
+        }
+        Ok(())
+    }
+
     async fn require_workspace_permission(&self, tx: &mut dyn DatabaseTransaction, community_id: Uuid, actor_id: Uuid, permission: i64) -> Result<(), ChannelError> {
         let row = tx.fetch_optional_json(SqlStatement::new(
             "SELECT jsonb_build_object('owner', c.owner_id = $2, 'member', cm.account_id IS NOT NULL, 'base', COALESCE((SELECT bit_or(r.permissions) FROM drift_community_roles r LEFT JOIN drift_member_roles mr ON mr.role_id = r.id AND mr.account_id = $2 WHERE r.community_id = c.id AND (r.is_default OR mr.account_id IS NOT NULL)), 0) | CASE WHEN cm.role = 'admin' THEN $3 ELSE 0 END) FROM drift_communities c LEFT JOIN drift_community_members cm ON cm.community_id = c.id AND cm.account_id = $2 WHERE c.id = $1",
@@ -646,6 +687,8 @@ impl ChannelService {
 }
 
 #[derive(Clone, Debug)]
+struct RoleAuthority { owner: bool, max_position: i32, permissions: i64 }
+
 struct CommunityRow {
     id: Uuid,
     owner_id: Uuid,
