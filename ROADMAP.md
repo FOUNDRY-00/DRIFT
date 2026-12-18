@@ -12,7 +12,7 @@ This file tracks repository execution status. The master build directive remains
 | 05 | Communities and workspaces | Merged to main in PR #4; formatting, Clippy, workspace tests, and PostgreSQL integration verified |
 | 06 | Channels and permissions | Merged to main in PR #5; implementation and PostgreSQL acceptance recorded in docs/phases/PHASE-06-ACCEPTANCE.md |
 | 07 | Messaging and conversations | Implemented on phase-07/messaging; PR #6 open for review; formatting, Clippy, workspace tests, and PostgreSQL integration all pass |
-| 08–20 | Platform capabilities, clients, infrastructure, security, and release | Not started |
+| 08 | Realtime presence and synchronization | Foundation implemented on phase-08/realtime-presence; transport, persistence integration, replay, and multi-node acceptance remain open |\n| 09–20 | Platform capabilities, clients, infrastructure, security, and release | Not started |
 
 ## Phase 01 completion gate
 

@@ -11,6 +11,7 @@ pub mod messaging;
 pub mod modules;
 pub mod persistence;
 pub mod profiles;
+pub mod realtime;
 pub mod shutdown;
 pub mod tasks;
 
