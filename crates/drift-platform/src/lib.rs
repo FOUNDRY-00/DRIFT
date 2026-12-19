@@ -8,9 +8,12 @@ pub mod events;
 pub mod health;
 pub mod identity;
 pub mod messaging;
+pub mod media;
+pub mod notifications;
 pub mod modules;
 pub mod persistence;
 pub mod profiles;
+pub mod realtime;
 pub mod shutdown;
 pub mod tasks;
 
@@ -30,8 +33,8 @@ use crate::{
     events::EventBus,
     health::HealthService,
     modules::{
-        ChannelModule, CommunitiesModule, CoreModule, IdentityModule, MessagingModule, ModuleError,
-        ModuleRegistry, UsersModule,
+        ChannelModule, CommunitiesModule, CoreModule, IdentityModule, MediaModule, MessagingModule, ModuleError,
+        ModuleRegistry, NotificationsModule, UsersModule,
     },
     persistence::{Database, DatabaseError, DatabaseHandle, PgDatabase},
     shutdown::shutdown_signal,
@@ -112,6 +115,8 @@ pub async fn run() -> Result<(), PlatformError> {
     registry.register(Arc::new(CommunitiesModule))?;
     registry.register(Arc::new(ChannelModule))?;
     registry.register(Arc::new(MessagingModule))?;
+    registry.register(Arc::new(NotificationsModule))?;
+    registry.register(Arc::new(MediaModule))?;
     let module_runtime = registry.start_all(context).await?;
     let health = services.resolve::<HealthService>()?;
     let identity = services.resolve::<crate::identity::IdentityService>()?;

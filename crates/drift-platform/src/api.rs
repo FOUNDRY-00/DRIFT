@@ -1,10 +1,13 @@
 //! Versioned HTTP API and request lifecycle middleware.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Path, Query, Request, State},
+    extract::{
+        ws::{Message as WsMessage, WebSocket, WebSocketUpgrade},
+        DefaultBodyLimit, Path, Query, Request, State,
+    },
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -31,10 +34,13 @@ use crate::{
         ContactRequestPolicy, Presence, PrivacySettings, ProfileError, ProfileService,
         ProfileVisibility, RelationshipLists, UserPreferences, UserProfile,
     },
+    realtime::RealtimeHub,
 };
 
 /// Current stable HTTP API version.
 pub const API_VERSION: &str = "v1";
+/// Maximum number of concurrent WebSocket sessions in one platform process.
+pub const MAX_REALTIME_CONNECTIONS: usize = 10_000;
 
 /// Health response returned by the versioned API.
 #[derive(Debug, Serialize)]
@@ -62,6 +68,8 @@ struct ApiState {
     communities: std::sync::Arc<CommunityService>,
     channels: std::sync::Arc<ChannelService>,
     messages: std::sync::Arc<MessageService>,
+    realtime: RealtimeHub,
+    realtime_slots: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
 /// Construct the API router with health, account, authentication, and lifecycle routes.
@@ -78,6 +86,7 @@ pub fn router(
     Router::new()
         .route("/api/v1/health/live", get(liveness))
         .route("/api/v1/health/ready", get(readiness))
+        .route("/api/v1/realtime", get(realtime_upgrade))
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/logout", post(logout))
@@ -226,6 +235,10 @@ pub fn router(
             communities,
             channels,
             messages,
+            realtime: RealtimeHub::default(),
+            realtime_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(
+                MAX_REALTIME_CONNECTIONS,
+            )),
         })
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(events, request_lifecycle))
@@ -1739,6 +1752,95 @@ async fn change_password(
         .change_password(account.id, &request.current_password, &request.new_password)
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Authenticate and upgrade a client to the DRIFT realtime WebSocket gateway.
+///
+/// Native clients send the existing opaque bearer token in the Authorization
+/// header. Browser clients should obtain a short-lived, single-use ticket in a
+/// later gateway slice; bearer tokens must not be placed in URL query strings.
+async fn realtime_upgrade(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Result<Response, StatusCode> {
+    let token = bearer_token(&headers).map_err(|_| StatusCode::UNAUTHORIZED)?;
+    let account = state
+        .identity
+        .authenticate(token)
+        .await
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    let connection_permit = state
+        .realtime_slots
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let session_id = Uuid::new_v4();
+    state
+        .realtime
+        .connect(account.id, session_id)
+        .await
+        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let hub = state.realtime.clone();
+    Ok(upgrade
+        .max_message_size(16 * 1024)
+        .max_frame_size(16 * 1024)
+        .on_upgrade(move |socket| realtime_connection(socket, hub, account.id, session_id, connection_permit)))
+}
+
+async fn realtime_connection(
+    mut socket: WebSocket,
+    hub: RealtimeHub,
+    account_id: Uuid,
+    session_id: Uuid,
+    _connection_permit: tokio::sync::OwnedSemaphorePermit,
+) {
+    if let Some(snapshot) = hub.get(account_id).await {
+        if let Ok(payload) = serde_json::to_string(&snapshot) {
+            if socket.send(WsMessage::Text(payload.into())).await.is_err() {
+                let _ = hub.disconnect(account_id, session_id).await;
+                return;
+            }
+        }
+    }
+
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(30));
+    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let idle_timeout = tokio::time::sleep(Duration::from_secs(90));
+    tokio::pin!(idle_timeout);
+    loop {
+        tokio::select! {
+            _ = heartbeat.tick() => {
+                if socket.send(WsMessage::Ping(Vec::new().into())).await.is_err() {
+                    break;
+                }
+            }
+            () = &mut idle_timeout => break,
+            received = socket.recv() => {
+                idle_timeout.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(90));
+                match received {
+                    Some(Ok(WsMessage::Ping(payload))) => {
+                        if socket.send(WsMessage::Pong(payload)).await.is_err() {
+                            break;
+                        }
+                        if hub.heartbeat(account_id, session_id).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(WsMessage::Pong(_))) | Some(Ok(WsMessage::Text(_))) => {
+                        if hub.heartbeat(account_id, session_id).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(WsMessage::Close(_))) | None | Some(Err(_)) => break,
+                    Some(Ok(WsMessage::Binary(_))) => {}
+                }
+            }
+        }
+    }
+    if let Err(error) = hub.disconnect(account_id, session_id).await {
+        tracing::debug!(%error, %account_id, "realtime session was already removed");
+    }
 }
 
 fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
