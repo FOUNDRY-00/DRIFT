@@ -1,10 +1,10 @@
 //! Versioned HTTP API and request lifecycle middleware.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Path, Query, Request, State},
+    extract::{ws::{Message, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -24,6 +24,7 @@ use crate::{
         CommunityVisibility,
     },
     events::EventBus,
+    realtime::RealtimeHub,
     health::HealthService,
     identity::{Account, AuthSession, IdentityError, IdentityService},
     messaging::{Message, MessageError, MessagePage, MessageService},
@@ -62,6 +63,7 @@ struct ApiState {
     communities: std::sync::Arc<CommunityService>,
     channels: std::sync::Arc<ChannelService>,
     messages: std::sync::Arc<MessageService>,
+    realtime: RealtimeHub,
 }
 
 /// Construct the API router with health, account, authentication, and lifecycle routes.
@@ -78,6 +80,7 @@ pub fn router(
     Router::new()
         .route("/api/v1/health/live", get(liveness))
         .route("/api/v1/health/ready", get(readiness))
+        .route("/api/v1/realtime", get(realtime_upgrade))
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/logout", post(logout))
@@ -226,6 +229,7 @@ pub fn router(
             communities,
             channels,
             messages,
+            realtime: RealtimeHub::default(),
         })
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(events, request_lifecycle))
@@ -1739,6 +1743,83 @@ async fn change_password(
         .change_password(account.id, &request.current_password, &request.new_password)
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Authenticate and upgrade a client to the DRIFT realtime WebSocket gateway.
+///
+/// Native clients send the existing opaque bearer token in the Authorization
+/// header. Browser clients should obtain a short-lived, single-use ticket in a
+/// later gateway slice; bearer tokens must not be placed in URL query strings.
+async fn realtime_upgrade(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Result<Response, StatusCode> {
+    let token = bearer_token(&headers).map_err(|_| StatusCode::UNAUTHORIZED)?;
+    let account = state
+        .identity
+        .authenticate(token)
+        .await
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    let session_id = Uuid::new_v4();
+    state
+        .realtime
+        .connect(account.id, session_id)
+        .await
+        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let hub = state.realtime.clone();
+    Ok(upgrade
+        .on_upgrade(move |socket| realtime_connection(socket, hub, account.id, session_id)))
+}
+
+async fn realtime_connection(
+    mut socket: WebSocket,
+    hub: RealtimeHub,
+    account_id: Uuid,
+    session_id: Uuid,
+) {
+    if let Some(snapshot) = hub.get(account_id).await {
+        if let Ok(payload) = serde_json::to_string(&snapshot) {
+            if socket.send(Message::Text(payload.into())).await.is_err() {
+                let _ = hub.disconnect(account_id, session_id).await;
+                return;
+            }
+        }
+    }
+
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(30));
+    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = heartbeat.tick() => {
+                if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
+                    break;
+                }
+            }
+            received = tokio::time::timeout(Duration::from_secs(90), socket.recv()) => {
+                match received {
+                    Ok(Some(Ok(Message::Ping(payload)))) => {
+                        if socket.send(Message::Pong(payload)).await.is_err() {
+                            break;
+                        }
+                        if hub.heartbeat(account_id, session_id).await.is_err() {
+                            break;
+                        }
+                    }
+                    Ok(Some(Ok(Message::Pong(_)))) | Ok(Some(Ok(Message::Text(_)))) => {
+                        if hub.heartbeat(account_id, session_id).await.is_err() {
+                            break;
+                        }
+                    }
+                    Ok(Some(Ok(Message::Close(_)))) | Ok(None) | Err(_) | Ok(Some(Err(_))) => break,
+                    Ok(Some(Ok(Message::Binary(_)))) => {}
+                }
+            }
+        }
+    }
+    if let Err(error) = hub.disconnect(account_id, session_id).await {
+        tracing::debug!(%error, %account_id, "realtime session was already removed");
+    }
 }
 
 fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
