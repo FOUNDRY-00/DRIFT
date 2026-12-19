@@ -36,6 +36,8 @@ use crate::{
 
 /// Current stable HTTP API version.
 pub const API_VERSION: &str = "v1";
+/// Maximum number of concurrent WebSocket sessions in one platform process.
+pub const MAX_REALTIME_CONNECTIONS: usize = 10_000;
 
 /// Health response returned by the versioned API.
 #[derive(Debug, Serialize)]
@@ -64,6 +66,7 @@ struct ApiState {
     channels: std::sync::Arc<ChannelService>,
     messages: std::sync::Arc<MessageService>,
     realtime: RealtimeHub,
+    realtime_slots: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
 /// Construct the API router with health, account, authentication, and lifecycle routes.
@@ -230,6 +233,7 @@ pub fn router(
             channels,
             messages,
             realtime: RealtimeHub::default(),
+            realtime_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_REALTIME_CONNECTIONS)),
         })
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(events, request_lifecycle))
@@ -1761,6 +1765,11 @@ async fn realtime_upgrade(
         .authenticate(token)
         .await
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    let connection_permit = state
+        .realtime_slots
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let session_id = Uuid::new_v4();
     state
         .realtime
@@ -1769,7 +1778,9 @@ async fn realtime_upgrade(
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
     let hub = state.realtime.clone();
     Ok(upgrade
-        .on_upgrade(move |socket| realtime_connection(socket, hub, account.id, session_id)))
+        .max_message_size(16 * 1024)
+        .max_frame_size(16 * 1024)
+        .on_upgrade(move |socket| realtime_connection(socket, hub, account.id, session_id, connection_permit)))
 }
 
 async fn realtime_connection(
@@ -1777,6 +1788,7 @@ async fn realtime_connection(
     hub: RealtimeHub,
     account_id: Uuid,
     session_id: Uuid,
+    _connection_permit: tokio::sync::OwnedSemaphorePermit,
 ) {
     if let Some(snapshot) = hub.get(account_id).await {
         if let Ok(payload) = serde_json::to_string(&snapshot) {
