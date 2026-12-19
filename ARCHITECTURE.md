@@ -164,3 +164,58 @@ The moderation and safety module (`src/moderation.ts`) owns workspace sanctions,
 - Safety reports prevent self-reporting and duplicate active reports while returning non-disclosing `404` on inaccessible targets or private workspaces.
 
 
+## Phase 15 enterprise features
+
+The enterprise module (`src/enterprise.ts`) provides organization-level governance spanning linked workspaces:
+
+- Organizations group communities under explicit deployment modes (`self_hosted`, `dedicated`, `sovereign`), an 11-bit enterprise permission catalog, seeded system roles (`Security Admin`, `Compliance Officer`), and non-escalating custom roles.
+- Organization security policies enforce private-only workspace visibility, organization-member-only joins/invitations, and email domain allowlists directly inside `CommunityService`, `EnterpriseService`, and SCIM provisioning routes.
+- Active legal holds block message deletion (`MessageService.delete`), bulk deletion (`ModerationService.bulkDeleteMessages`), workspace deletion (`CommunityService.delete`), workspace unlinking, and retention sweeps; ban message purges skip held messages.
+- Audit exports produce redacted `json` or `ndjson` bundles with SHA-256 integrity digests (`X-Drift-Export-Sha256`).
+- OIDC/SAML SSO provider registration requires `https://` endpoints without embedded credentials or private/loopback/internal hosts and keeps only SHA-256 secret fingerprints. SCIM v2 provisioning endpoints authenticate strictly with constant-time-verified, SHA-256-hashed `drift_scim_*` tokens bound to one organization.
+
+
+## Phase 16 client applications
+
+The DRIFT web client (`/client`) is a first-party React + TypeScript + Tailwind CSS v4 application bundled with Vite into `dist/client` and served by Express alongside `/api/v1` and `WS /api/v1/realtime`.
+
+- `GET /` serves the web application; the JSON API index is served at `GET /api/v1`. `Cache-Control: no-store` applies strictly to `/api/*` responses.
+- Bearer session tokens remain strictly in runtime memory (never `localStorage`/`sessionStorage`), and WebSocket connections authenticate via `identify` frames rather than query strings.
+- Device & session management (`GET /api/v1/accounts/me/sessions`, `DELETE /api/v1/accounts/me/sessions/:session_id`, `POST /api/v1/accounts/me/sessions/revoke-others`) exposes sanitized device labels and last-active timestamps and immediately revokes live WebSocket sessions.
+- Offline-aware behavior queues outbound messages in memory with idempotent `client_nonce` UUIDs for automatic retry on reconnect.
+- Desktop (Tauri), Android, and iOS clients are documented future native targets sharing the exact same `/api/v1` HTTP and `WS /api/v1/realtime` contracts.
+
+
+## Phase 17 platform APIs and SDKs
+
+The platform module (`src/platform.ts`) exposes DRIFT's first-party extensibility layer:
+
+- Developer applications own scoped `drift_pat_*` API tokens stored strictly as SHA-256 hashes, verified via `crypto.timingSafeEqual`, rate-limited per token (`120 req/min`), and gated by explicit scopes and optional workspace confinement.
+- Outgoing workspace webhooks enforce strict HTTPS/SSRF rules and sign payloads with `X-Drift-Signature: t=<unix>,v1=<hmac-sha256>`. Secrets are returned only on creation or rotation.
+- Workspace plugins register semver manifests, requested capabilities, optional HTTPS endpoints, and unique workspace slash commands.
+- `/api/v1/platform/openapi.json` publishes the OpenAPI 3.1 contract, and `sdk/drift-sdk.ts` provides a zero-dependency TypeScript SDK with Web Crypto signature verification.
+
+
+## Phase 18 infrastructure and scaling
+
+The infrastructure layer (`src/infrastructure.ts`) hardens DRIFT for stateful single-node durability and horizontal multi-replica deployment:
+
+- `PersistenceDriver` (`FileSnapshotPersistenceDriver`) exports and restores schema-versioned `InMemoryStore` snapshots atomically with SHA-256 checksums (`timingSafeEqual`) and bounded checkpoint history.
+- `CacheAdapter` (`InProcessCacheStore`) provides bounded LRU + TTL read-through caching for hot unauthenticated/public endpoints with automatic mutation invalidation.
+- `TieredRateLimiter` and `LoadShedder` protect `/api/v1/*` routes using per-tier sliding windows, trusted-proxy IP resolution, in-flight request caps, and `perf_hooks` event-loop lag monitoring while keeping `/api/v1/health/{live,ready,startup}` exempt.
+- `TaskSupervisor` orchestrates periodic maintenance sweeps and snapshot checkpoints with cooperative cancellation and graceful shutdown draining (`SIGTERM`/`SIGINT`).
+- Operator-gated `/api/v1/infra/*` endpoints expose node status, Prometheus metrics, task execution, snapshots, and cache invalidation; `Dockerfile`, `docker-compose.yml`, `deploy/nginx.conf`, and `deploy/k8s-deployment.yaml` package containerized scaling deployments.
+
+## Security and Reliability Hardening (Phase 19)
+
+`src/security.ts` and `src/identity.ts` enforce defense-in-depth protections across authentication, browser transport boundaries, and state mutations:
+
+- **TOTP MFA & Account Recovery**: `IdentityService` stores Base32 TOTP secrets with step-replay guards (`last_used_step`), single-use SHA-256 backup recovery codes, and `drift_rk_*` offline recovery keys. Account recovery revokes all active bearer sessions and WebSocket connections atomically.
+- **Brute-Force Protection**: `AuthLockoutManager` enforces per-account lockout windows across login and recovery endpoints alongside IP-tiered rate limiting.
+- **Browser Hardening**: `server.ts` applies `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, strict API/HTML `Content-Security-Policy` headers, and explicit `DRIFT_ALLOWED_ORIGINS` validation (`403 origin_not_allowed`).
+- **Mutation Replay & Fault Isolation**: `IdempotencyManager` provides SHA-256 payload-verified `Idempotency-Key` replay (`409` on mismatch), while `CircuitBreakerRegistry` isolates snapshot persistence failures and powers `GET /api/v1/security/posture`.
+
+## Release and Lifecycle Operations (Phase 20 — `v1.0.0` GA)
+
+- **Canonical Release Metadata**: `PLATFORM_VERSION` (`1.0.0`) and `RELEASE_CHANNEL` (`ga`) in `src/config.ts` synchronize `package.json`, OpenAPI 3.1 (`1.0.0 (v1)`), `sdk/drift-sdk.ts`, `GET /api/v1/release`, `/api/v1/health/live`, and `/api/v1/infra/status`.
+- **Verification Gate & Packaging**: `npm run verify` (`npm run lint && npm run build && npm test`) enforces static checks, server/client production compilation, and `tests/release.test.ts` before CI passes or `.github/workflows/release.yml` packages checksummed release tarballs (`SHA256SUMS.txt`). Operational procedures and rollback instructions live in `docs/RELEASE.md`.

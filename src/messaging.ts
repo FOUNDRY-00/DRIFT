@@ -535,6 +535,12 @@ export class MessageService {
     ) {
       throw this.forbidden();
     }
+    if (this.store.getActiveLegalHoldForTarget(ctx.communityId, channelId)) {
+      throw DriftApiError.conflict(
+        "legal_hold_active",
+        "cannot delete message while an active legal hold covers this channel",
+      );
+    }
 
     msg.content = "";
     msg.attachment_ids = [];

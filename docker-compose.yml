@@ -1,0 +1,70 @@
+services:
+  drift:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: drift-platform:latest
+    restart: unless-stopped
+    stop_grace_period: 35s
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      DRIFT_SERVICE_NAME: "${DRIFT_SERVICE_NAME:-drift}"
+      DRIFT_ENVIRONMENT: "${DRIFT_ENVIRONMENT:-production}"
+      DRIFT_NODE_ID: "${DRIFT_NODE_ID:-drift-node-1}"
+      DRIFT_TRUST_PROXY: "${DRIFT_TRUST_PROXY:-true}"
+      DRIFT_SHUTDOWN_GRACE_SECS: "${DRIFT_SHUTDOWN_GRACE_SECS:-30}"
+      DRIFT_PERSISTENCE_DIR: "/var/lib/drift/data"
+      DRIFT_MEDIA_STORAGE_DIR: "/var/lib/drift/media"
+      DRIFT_SNAPSHOT_ENABLED: "${DRIFT_SNAPSHOT_ENABLED:-true}"
+      DRIFT_SNAPSHOT_INTERVAL_SECS: "${DRIFT_SNAPSHOT_INTERVAL_SECS:-60}"
+      DRIFT_RATE_LIMIT_AUTH_PER_MIN: "${DRIFT_RATE_LIMIT_AUTH_PER_MIN:-30}"
+      DRIFT_RATE_LIMIT_API_PER_MIN: "${DRIFT_RATE_LIMIT_API_PER_MIN:-300}"
+      DRIFT_MAX_INFLIGHT_REQUESTS: "${DRIFT_MAX_INFLIGHT_REQUESTS:-500}"
+      DRIFT_OPERATOR_TOKEN: "${DRIFT_OPERATOR_TOKEN:-}"
+      DRIFT_MEDIA_SIGNING_SECRET: "${DRIFT_MEDIA_SIGNING_SECRET:-}"
+    volumes:
+      - drift_data:/var/lib/drift/data
+      - drift_media:/var/lib/drift/media
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Optional multi-node scaling backing services (--profile horizontal)
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["horizontal"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: drift
+      POSTGRES_USER: drift
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-change_me_before_prod}"
+    volumes:
+      - drift_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U drift -d drift"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    profiles: ["horizontal"]
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - drift_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  drift_data:
+  drift_media:
+  drift_pg:
+  drift_redis:

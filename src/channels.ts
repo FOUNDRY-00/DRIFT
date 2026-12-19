@@ -183,6 +183,41 @@ export function applyPermissionOverrides(
 }
 
 /**
+ * Shared single-source-of-truth check returning the effective workspace-level
+ * permission bitset for an active member inside an active community.
+ */
+export function evaluateWorkspacePermissionInStore(
+  store: InMemoryStore,
+  communityId: string,
+  accountId: string,
+): number {
+  const community = store.communities.get(communityId);
+  if (!community || community.status !== "active") return 0;
+  const cm = store.communityMembers.get(
+    store.memberKey(communityId, accountId),
+  );
+  if (!cm) return 0;
+  if (community.owner_id === accountId) return KNOWN_PERMISSIONS;
+
+  let base = 0;
+  for (const role of store.roles.values()) {
+    if (role.community_id !== communityId) continue;
+    const assigned =
+      role.is_default ||
+      store.memberRoles.has(store.memberRoleKey(communityId, accountId, role.id));
+    if (!assigned) continue;
+    base |= role.permissions;
+  }
+  if (cm.role === "admin") {
+    base |= LEGACY_ADMIN_PERMISSIONS;
+  }
+  if ((base & ADMINISTRATOR) !== 0) {
+    return KNOWN_PERMISSIONS;
+  }
+  return base;
+}
+
+/**
  * Shared single-source-of-truth check for whether an account currently holds a
  * channel-scoped (or workspace-scoped) permission on an active channel inside an
  * active workspace. Used by HTTP, realtime, and voice orchestration.

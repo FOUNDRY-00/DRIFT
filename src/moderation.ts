@@ -468,7 +468,8 @@ export class ModerationService {
           msg.community_id === community.id &&
           msg.author_id === target.id &&
           msg.deleted_at === null &&
-          Date.parse(msg.created_at) >= cutoff
+          Date.parse(msg.created_at) >= cutoff &&
+          !this.store.getActiveLegalHoldForTarget(community.id, msg.channel_id)
         ) {
           msg.content = "";
           msg.attachment_ids = [];
@@ -845,6 +846,12 @@ export class ModerationService {
       )
     ) {
       throw this.forbidden("MANAGE_MESSAGES is required for bulk message purge");
+    }
+    if (this.store.getActiveLegalHoldForTarget(community.id, channel.id)) {
+      throw DriftApiError.conflict(
+        "legal_hold_active",
+        "cannot bulk-delete messages while an active legal hold covers this channel",
+      );
     }
 
     const targets = uniqueIds.map((id) => {

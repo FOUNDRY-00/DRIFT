@@ -36,6 +36,13 @@ export class DriftApiError extends Error {
     return new DriftApiError(429, code, message);
   }
 
+  static serviceUnavailable(
+    code = "service_unavailable",
+    message = "service is temporarily overloaded or draining",
+  ): DriftApiError {
+    return new DriftApiError(503, code, message);
+  }
+
   static internal(): DriftApiError {
     return new DriftApiError(
       500,

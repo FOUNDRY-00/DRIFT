@@ -1,4 +1,4 @@
-name: DRIFT Rust CI
+name: DRIFT CI
 
 on:
   push:
@@ -14,39 +14,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  rust:
-    name: Format, lint, unit tests, and PostgreSQL integration
+  build:
+    name: Lint and build
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: drift
-          POSTGRES_PASSWORD: drift_test_password
-          POSTGRES_DB: drift_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U drift -d drift_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      DRIFT_TEST_DATABASE_URL: postgres://drift:drift_test_password@localhost:5432/drift_test
     steps:
       - uses: actions/checkout@v4
-      - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
         with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          prefix-key: v2-rust
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-      - name: Run Clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D clippy::all
-      - name: Run workspace tests
-        run: cargo test --workspace --all-features
-      - name: Verify PostgreSQL migrations and transaction semantics
-        run: cargo test -p drift-platform --all-features -- --ignored
+          node-version: 22
+      - run: npm install
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test

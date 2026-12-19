@@ -464,6 +464,16 @@ export class CommunityService {
     this.requireManager(community.id, actorId);
     if (community.status !== "active") throw this.conflict();
 
+    const linkedOrg = this.store.getOrganizationForCommunity(community.id);
+    if (linkedOrg && visibility === "public") {
+      const policy = this.store.enterpriseSecurityPolicies.get(linkedOrg.id);
+      if (policy?.restrict_public_workspaces) {
+        throw DriftApiError.forbidden(
+          "organization policy restricts linked workspaces to private visibility",
+        );
+      }
+    }
+
     community.name = name;
     community.description = description;
     community.visibility = visibility;
@@ -489,6 +499,18 @@ export class CommunityService {
     }
     if (this.store.isCommunityBanned(community.id, accountId)) {
       throw DriftApiError.forbidden("account is banned from this workspace");
+    }
+    const joinOrg = this.store.getOrganizationForCommunity(community.id);
+    if (joinOrg) {
+      const policy = this.store.enterpriseSecurityPolicies.get(joinOrg.id);
+      if (
+        policy?.restrict_external_invites &&
+        !this.store.isOrganizationActiveMember(joinOrg.id, accountId)
+      ) {
+        throw DriftApiError.forbidden(
+          "organization policy restricts this workspace to organization members",
+        );
+      }
     }
     const key = this.store.memberKey(community.id, accountId);
     if (this.store.communityMembers.has(key)) throw this.conflict();
@@ -612,6 +634,18 @@ export class CommunityService {
       throw DriftApiError.forbidden(
         "target account is banned from this workspace",
       );
+    }
+    const inviteOrg = this.store.getOrganizationForCommunity(community.id);
+    if (inviteOrg) {
+      const policy = this.store.enterpriseSecurityPolicies.get(inviteOrg.id);
+      if (
+        policy?.restrict_external_invites &&
+        !this.store.isOrganizationActiveMember(inviteOrg.id, targetId)
+      ) {
+        throw DriftApiError.forbidden(
+          "organization policy prohibits inviting accounts outside the organization",
+        );
+      }
     }
     this.expirePendingInvitations(community.id, actorId, targetId);
 
@@ -871,6 +905,12 @@ export class CommunityService {
     const community = this.fetchBySlug(slug);
     if (community.owner_id !== actorId) throw this.forbidden();
     if (community.status !== "archived") throw this.conflict();
+    if (this.store.hasAnyActiveLegalHoldInCommunity(community.id)) {
+      throw DriftApiError.conflict(
+        "legal_hold_active",
+        "cannot delete workspace while an active legal hold covers it",
+      );
+    }
 
     const now = new Date().toISOString();
     community.status = "deleted";

@@ -19,7 +19,12 @@ This file tracks repository execution status. The master build directive remains
 | 12 | Search and discovery (unified search, message/channel/community/user search, enriched public discovery) | Implemented on the Node.js/TypeScript runtime; see docs/phases/PHASE-12-ACCEPTANCE.md |
 | 13 | Roles and permission evaluation (catalog, inheritance, category/member overrides, effective traces, role defaults/reorder, audit log) | Implemented on the Node.js/TypeScript runtime; see docs/phases/PHASE-13-ACCEPTANCE.md |
 | 14 | Moderation and safety (bans, timeouts, warnings, slowmode, bulk purge, safety rules, abuse reports, moderation logs) | Implemented on the Node.js/TypeScript runtime; see docs/phases/PHASE-14-ACCEPTANCE.md |
-| 15–20 | Admin, SDKs, plugins, observability, deployment, and release | Not started |
+| 15 | Enterprise features (organizations, custom roles, linked workspaces, security policies, compliance, retention, legal holds, audit exports, SSO config, SCIM provisioning) | Implemented on the Node.js/TypeScript runtime; see docs/phases/PHASE-15-ACCEPTANCE.md |
+| 16 | Client applications (DRIFT web client, responsive layout, themes, accessibility, realtime sync, offline-aware queue, device/session management; desktop/Android/iOS documented as future native targets) | Implemented on the Node.js/TypeScript + React/Vite runtime; see docs/phases/PHASE-16-ACCEPTANCE.md |
+| 17 | Platform APIs and SDKs (developer apps, scoped API tokens, signed webhooks, plugin manifests, OpenAPI 3.1, zero-dependency TypeScript SDK) | Implemented on the Node.js/TypeScript runtime; see docs/phases/PHASE-17-ACCEPTANCE.md |
+| 18 | Infrastructure and scaling (atomic snapshot persistence, LRU/TTL cache, tiered rate limiting, concurrency/event-loop load shedding, supervised tasks, probes, Prometheus metrics, Docker/Nginx/K8s manifests) | Implemented on the Node.js/TypeScript runtime; see docs/phases/PHASE-18-ACCEPTANCE.md |
+| 19 | Security and reliability hardening (RFC 6238 TOTP MFA, single-use backup codes, offline recovery keys, email verification, brute-force lockouts, strict CORS/CSP security headers, Idempotency-Key replay, circuit breakers, platform security posture audit) | Implemented on the Node.js/TypeScript runtime; see docs/phases/PHASE-19-ACCEPTANCE.md |
+| 20 | Release | Released (v1.0.0 GA) on Node.js/TypeScript runtime; see docs/phases/PHASE-20-ACCEPTANCE.md and docs/RELEASE.md |
 
 ## Phase 01 completion gate
 

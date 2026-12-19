@@ -1,0 +1,31 @@
+name: DRIFT Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+jobs:
+  release-verify:
+    name: Verify and package DRIFT release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run verify
+      - name: Package production bundle and SHA-256 manifest
+        run: |
+          mkdir -p release-artifacts
+          tar -czf release-artifacts/drift-${GITHUB_REF_NAME}.tar.gz \
+            package.json metadata.json dist sdk deploy Dockerfile docker-compose.yml README.md CHANGELOG.md SECURITY.md docs
+          (cd release-artifacts && sha256sum drift-${GITHUB_REF_NAME}.tar.gz > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drift-release-${{ github.ref_name }}
+          path: release-artifacts/

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0 (2026-12-19)
+
+- Promoted DRIFT to `1.0.0` GA (`PLATFORM_VERSION = "1.0.0"`, `RELEASE_CHANNEL = "ga"`) across `package.json`, `src/config.ts`, OpenAPI 3.1 metadata (`1.0.0 (v1)`), and `sdk/drift-sdk.ts` (`DRIFT_SDK_VERSION` + `DriftClient.getReleaseInfo()`).
+- Added unauthenticated release manifest endpoint `GET /api/v1/release` and included `version` and `release_channel` fields across `/api/v1`, `/api/v1/health/live`, and `/api/v1/infra/status`.
+- Added automated `node:test` release verification suite (`tests/release.test.ts`, `npm test`, `npm run verify`) covering versioning, identity/MFA/recovery/lockouts, workspaces/messaging/enterprise compliance, OpenAPI/SDK webhook verification, atomic snapshot persistence, idempotency replay, circuit breakers, and security posture.
+- Updated `.github/workflows/ci.yml` to enforce `npm test` alongside lint and build, and added `.github/workflows/release.yml` for tag-driven (`v*.*.*`) release artifact packaging and `SHA256SUMS.txt` checksum generation.
+- Published `docs/RELEASE.md` (v1.0.0 GA release & operations runbook), ADR 0020 (`docs/adr/0020-platform-release-v1.md`), `docs/phases/PHASE-20-ACCEPTANCE.md`, and updated `README.md`, `ROADMAP.md`, `ARCHITECTURE.md`, and `docs/API.md`.
+
 ## Unreleased
 
 - Added Phase 04 user profiles, normalized usernames, profile visibility, and validated avatar references.
@@ -123,3 +131,50 @@
 - Added ADR 0014, Phase 14 acceptance report, and updated API/roadmap/architecture documentation.
 
 
+## Unreleased — Phase 15
+
+- Added first-party enterprise governance service (`src/enterprise.ts`) managing organizations (`self_hosted`, `dedicated`, `sovereign`), linked enterprise workspaces, custom enterprise RBAC roles, and seeded system roles (`Security Admin`, `Compliance Officer`).
+- Added organization security policies (MFA/SSO flags, private-only workspaces, external-invite restriction, email domain allowlist, password/session policy) enforced inside `CommunityService`, `EnterpriseService`, and SCIM provisioning.
+- Added retention policies, `dry_run`-capable retention sweeps, and active legal holds enforced across `MessageService.delete`, `ModerationService.bulkDeleteMessages`, `ModerationService.banMember`, `CommunityService.delete`, workspace unlinking, and retention sweeps.
+- Added compliance configuration (residency region, classification, frameworks, DPA acceptance) and redacted `json`/`ndjson` audit exports with SHA-256 checksums (`X-Drift-Export-Sha256`).
+- Added HTTPS/SSRF-validated OIDC/SAML SSO provider registration (storing only SHA-256 secret fingerprints) and org-scoped SCIM v2 provisioning (`/api/v1/scim/v2/Users`) using one-time SHA-256-hashed `drift_scim_*` tokens with realtime workspace revocation on deprovision.
+- Added security posture scoring endpoint, ADR 0015, Phase 15 acceptance report, and updated API/roadmap/architecture documentation.
+
+
+## Unreleased — Phase 16
+
+- Added the first-party DRIFT web client (`/client`) built with React, TypeScript, Tailwind CSS v4, and Vite, served directly by Express (`GET /` serves HTML; API index moved to `GET /api/v1`).
+- Added responsive 3-column workspace shell with mobile drawer, dual light/dark themes, compact mode, reduced-motion support, keyboard shortcuts, and accessible landmarks.
+- Added views for messaging (replies, edits, deletes, signed attachments), voice channel orchestration, notifications & alert preferences, unified search & public workspace discovery, enterprise governance (security posture, linked workspaces, legal holds, audit exports), and account settings.
+- Added first-party WebSocket client (`WS /api/v1/realtime`) using `identify` frame auth, `resume`, heartbeats, and live dispatch updates.
+- Added offline-aware status banner and in-memory outbound message retry queue using idempotent `client_nonce` UUIDs.
+- Added backend active device & session management (`GET /api/v1/accounts/me/sessions`, `DELETE /api/v1/accounts/me/sessions/:session_id`, `POST /api/v1/accounts/me/sessions/revoke-others`) with immediate revocation hooks.
+- Documented desktop, Android, and iOS as future native targets sharing `/api/v1` and `WS /api/v1/realtime`.
+- Added ADR 0016, Phase 16 acceptance report, and updated API/roadmap/architecture documentation.
+
+
+## Unreleased — Phase 17
+
+- Added first-party platform service (`src/platform.ts`) managing developer apps, least-privilege `drift_pat_*` API tokens (SHA-256 hashed, `timingSafeEqual` verified, rate-limited), workspace plugins/extensions, and OpenAPI 3.1 introspection (`/api/v1/platform/openapi.json`).
+- Added HTTPS/SSRF-validated outgoing workspace webhooks with HMAC-SHA256 `X-Drift-Signature` signing, secret rotation, signed test pings, delivery logs, and automatic event emission on message, channel, and membership mutations.
+- Added token-scoped Bot SDK endpoints under `/api/v1/platform/bot/*` enforcing scope checks, optional workspace scoping, and live channel permissions.
+- Added zero-dependency first-party TypeScript SDK (`sdk/drift-sdk.ts`) with Web Crypto webhook signature verification and usage guide (`sdk/README.md`).
+- Added Developer APIs tab in the DRIFT web client (`DeveloperView.tsx`) plus ADR 0017, Phase 17 acceptance report, and updated API/roadmap/architecture docs.
+
+
+## Unreleased — Phase 18
+
+- Added `InfraConfig` environment validation (`src/config.ts`) covering node identity, trusted proxy handling, concurrency caps, event-loop lag thresholds, auth/API rate limits, snapshot persistence, cache sizing, and optional `DRIFT_OPERATOR_TOKEN`.
+- Added schema-versioned `InMemoryStore` snapshot serialization/restoration (`src/store.ts`) and atomic SHA-256-verified `FileSnapshotPersistenceDriver` (`src/infrastructure.ts`) with startup hydration and shutdown checkpoints.
+- Added bounded `InProcessCacheStore`, `TieredRateLimiter` (`X-RateLimit-*` headers and `429`), `LoadShedder` (`monitorEventLoopDelay` + in-flight cap), and `TaskSupervisor` with graceful shutdown drain.
+- Extended `/api/v1/health/{live,ready,startup}` probes and added RBAC-protected `/api/v1/infra/{status,metrics,tasks,snapshots,cache/purge}` endpoints with Prometheus exposition format.
+- Added multi-stage non-root `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `deploy/nginx.conf`, and `deploy/k8s-deployment.yaml` (Deployment, Service, HPA, PDB), plus ADR 0018 and Phase 18 acceptance documentation.
+
+
+## Unreleased — Phase 19
+
+- Added first-party RFC 6238 TOTP two-factor authentication (`enroll`, `enable`, `disable`, `status`) with step-replay prevention and 8 single-use SHA-256-hashed backup recovery codes (`src/security.ts`, `src/identity.ts`).
+- Added authenticated `drift_rk_*` offline recovery keys, `POST /api/v1/auth/recovery/confirm` (rotating password and revoking all sessions + WebSocket connections), and email verification workflows.
+- Added `AuthLockoutManager` brute-force throttling (`429 auth_temporarily_locked`) with configurable thresholds (`DRIFT_AUTH_MAX_ATTEMPTS`, `DRIFT_AUTH_LOCKOUT_SECS`).
+- Added strict security headers (`X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, API and HTML `Content-Security-Policy`) and `DRIFT_ALLOWED_ORIGINS` origin allowlisting (`403 origin_not_allowed`).
+- Added `Idempotency-Key` replay middleware (`X-Idempotency-Replayed`, `409 idempotency_conflict`), `CircuitBreakerRegistry` fault isolation, operator-gated `GET /api/v1/security/posture` + circuit breaker reset endpoint, and web client MFA/recovery settings & sign-in flows.

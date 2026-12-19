@@ -89,15 +89,21 @@ export interface RealtimeBroker {
 export class InProcessRealtimeBroker implements RealtimeBroker {
   public readonly nodeId: string;
   private readonly listeners = new Set<(envelope: RealtimeEnvelope) => void>();
+  private publishedTotal = 0;
 
   constructor(nodeId = `drift-node-${crypto.randomUUID().slice(0, 8)}`) {
     this.nodeId = nodeId;
   }
 
   public publish(envelope: RealtimeEnvelope): void {
+    this.publishedTotal += 1;
     for (const listener of this.listeners) {
       listener(envelope);
     }
+  }
+
+  public getPublishedTotal(): number {
+    return this.publishedTotal;
   }
 
   public subscribe(handler: (envelope: RealtimeEnvelope) => void): () => void {
@@ -1985,6 +1991,42 @@ export class RealtimeGateway {
       active_sequence: this.sequence,
       caller_connections: this.connectionsByAccount.get(accountId)?.size ?? 0,
       global_connections: this.connections.size,
+    };
+  }
+
+  public getInfraStats(): {
+    node_id: string;
+    broker_type: string;
+    global_connections: number;
+    authenticated_connections: number;
+    channel_subscriptions: number;
+    community_subscriptions: number;
+    resume_sessions: number;
+    replay_buffer_len: number;
+    sequence: number;
+    broker_published_total: number;
+  } {
+    let authenticated = 0;
+    for (const conn of this.connections.values()) {
+      if (conn.authenticated) authenticated += 1;
+    }
+    return {
+      node_id: this.broker.nodeId,
+      broker_type:
+        this.broker instanceof InProcessRealtimeBroker
+          ? "in-process"
+          : "custom",
+      global_connections: this.connections.size,
+      authenticated_connections: authenticated,
+      channel_subscriptions: this.channelSubscribers.size,
+      community_subscriptions: this.communitySubscribers.size,
+      resume_sessions: this.resumeSessions.size,
+      replay_buffer_len: this.replayBuffer.length,
+      sequence: this.sequence,
+      broker_published_total:
+        this.broker instanceof InProcessRealtimeBroker
+          ? this.broker.getPublishedTotal()
+          : 0,
     };
   }
 

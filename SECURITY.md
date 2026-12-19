@@ -89,3 +89,13 @@ Phase 02 is not an authentication system, authorization engine, secrets manager,
 - Message mutations and audit events are transactional. Audit metadata contains identifiers and action names only, never message content, authentication material, or client-provided payloads.
 - Message content is bounded to 4,000 Unicode characters and API bodies retain the platform's 16 KiB request limit. Timeline pages are bounded to 100 messages and ordered by creation time plus UUID for deterministic cursors.
 - Message bodies are user-authored text, not trusted HTML. Clients must render them as text and must not treat content as markup.
+
+
+## Phase 19 security and reliability hardening
+
+- Password verification runs prior to evaluating MFA state during sign-in so unauthenticated callers cannot enumerate MFA adoption.
+- TOTP verification enforces a strict `±1` step window with monotonic `last_used_step` replay blocking; backup recovery codes and `drift_rk_*` offline recovery keys are stored solely as SHA-256 digests and verified with `timingSafeEqual`.
+- Password recovery never discloses reset secrets on unauthenticated endpoints and revokes all active bearer sessions and WebSocket connections upon completion.
+- Repeated failed sign-in and recovery attempts trigger temporary per-email lockouts (`429 auth_temporarily_locked`) alongside IP-tiered rate limiting.
+- HTTP responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy`, and `Content-Security-Policy` (`default-src 'none'` on `/api/*`). Cross-origin `/api/*` requests reject unallowlisted origins (`403 origin_not_allowed`).
+- Mutating endpoints honor scoped `Idempotency-Key` headers using SHA-256 payload digests (`409 idempotency_conflict` on payload change), while `CircuitBreakerRegistry` isolates snapshot persistence failures.

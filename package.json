@@ -1,22 +1,33 @@
 {
   "name": "drift-platform",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Core application runtime and versioned HTTP API for DRIFT (Node.js/TypeScript migration).",
+  "description": "DRIFT v1.0.0 — Sovereign communication, community, collaboration, and enterprise platform.",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "tsc",
+    "build": "tsc && vite build",
     "start": "node dist/server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit && tsc -p tsconfig.client.json --noEmit",
+    "test": "tsx --test tests/release.test.ts",
+    "verify": "npm run lint && npm run build && npm test"
   },
   "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.1",
     "express": "^5.3.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
+    "vite": "^8.4.4",
     "ws": "^8.23.4"
   },
   "devDependencies": {}

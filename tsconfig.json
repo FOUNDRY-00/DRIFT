@@ -13,6 +13,6 @@
     "isolatedModules": true,
     "noUncheckedIndexedAccess": false
   },
-  "include": ["server.ts", "src/**/*.ts"],
+  "include": ["server.ts", "src/**/*.ts", "sdk/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }

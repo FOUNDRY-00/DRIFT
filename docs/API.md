@@ -69,6 +69,9 @@ Discovery accepts an optional `q` term, a `limit` from 1 to 50, and an `offset` 
 | POST | `/auth/login` | None | 200, account and one-time bearer token |
 | POST | `/auth/logout` | Bearer | 204 |
 | GET | `/accounts/me` | Bearer | 200, public account projection |
+| GET | `/accounts/me/sessions` | Bearer | 200, active device sessions with `device_label`, `is_current`, `last_seen_at`, and `expires_at` |
+| DELETE | `/accounts/me/sessions/{session_id}` | Bearer | 204, revokes a specific device session and closes live sockets |
+| POST | `/accounts/me/sessions/revoke-others` | Bearer | 200, revokes all active sessions except the current token (`revoked_count`) |
 | POST | `/accounts/me/password` | Bearer | 204; all sessions revoked |
 
 ## User profiles
@@ -447,4 +450,92 @@ Phase 14 provides first-party workspace moderation actions (bans, timed timeouts
 | GET / PUT | `/api/v1/communities/{slug}/moderation/reports` | Reviews workspace report queue (`?status=open|reviewing|resolved|dismissed`) and updates status/resolution notes (`PUT .../reports/{report_id}`). |
 | GET | `/api/v1/communities/{slug}/moderation/logs?action=&before=&limit=` | Cursor-paginated moderation audit feed (`VIEW_AUDIT_LOG | MANAGE_MEMBERS`). |
 
+## Phase 15 — Enterprise Features
 
+Phase 15 introduces organization governance, linked enterprise workspaces, custom enterprise RBAC roles, security policies, compliance metadata, retention policies and legal holds, verifiable audit exports, validated OIDC/SAML SSO provider registration, SCIM v2 provisioning interfaces, and security posture reporting.
+
+| Method | Path | Behavior |
+|---|---|---|
+| GET | `/api/v1/enterprise/permissions` | Returns canonical 11-bit enterprise organization permission catalog. |
+| POST / GET | `/api/v1/organizations` / `/api/v1/organizations/mine` | Creates an organization (`deployment_mode`: `self_hosted`, `dedicated`, `sovereign`) or lists caller organizations. |
+| GET / PUT | `/api/v1/organizations/{slug}` | Reads (member) or updates (`ORG_MANAGE_ORGANIZATION`) organization metadata and deployment mode. |
+| GET | `/api/v1/organizations/{slug}/security-posture` | Returns policy checklist, active SSO/token/hold counts, compliance state, and 0–100 security posture score. |
+| GET / POST | `/api/v1/organizations/{slug}/members` | Lists org members or adds an active DRIFT user (enforces `allowed_email_domains`). |
+| PUT / DELETE | `/api/v1/organizations/{slug}/members/{username}` | Updates base role/status or removes member (suspension/removal revokes linked workspace access and evicts WS sessions). |
+| GET / POST / DELETE | `/api/v1/organizations/{slug}/roles` (`/{role_id}`) | Lists, creates, or deletes custom enterprise roles (system roles protected; non-owners cannot escalate). |
+| PUT / DELETE | `/api/v1/organizations/{slug}/members/{username}/roles/{role_id}` | Assigns or removes an enterprise role from an organization member. |
+| GET / PUT / DELETE | `/api/v1/organizations/{slug}/workspaces` (`/{community_slug}`) | Lists, links (workspace owner only), or unlinks communities (blocked if legal hold active). |
+| GET / PUT | `/api/v1/organizations/{slug}/policies` | Reads or updates MFA/SSO/visibility/external-invite/domain/password/session policies. |
+| GET / PUT | `/api/v1/organizations/{slug}/compliance` | Reads or updates residency region, data classification, frameworks (`soc2`, `iso27001`, `gdpr`, `hipaa`, `fedramp`), DPA acceptance, and security contact email. |
+| GET / PUT | `/api/v1/organizations/{slug}/retention` | Reads or updates message, audit, and media retention windows (`1..3650` days or `null`). |
+| POST | `/api/v1/organizations/{slug}/retention/sweep` | Previews (`dry_run: true`, default) or executes retention sweep across linked workspaces while preserving records under legal hold. |
+| GET / POST | `/api/v1/organizations/{slug}/legal-holds` | Lists or creates org/workspace/channel legal holds (`POST .../legal-holds/{hold_id}/release` releases). |
+| GET / POST / DELETE | `/api/v1/organizations/{slug}/sso/providers` (`/{provider_id}`) | Registers HTTPS-only OIDC/SAML providers (private/loopback hosts blocked; client secret stored only as SHA-256 fingerprint). |
+| GET / POST / DELETE | `/api/v1/organizations/{slug}/provisioning/tokens` (`/{token_id}`) | Issues one-time `drift_scim_*` tokens (stored as SHA-256 hash) or revokes existing tokens. |
+| GET / POST | `/api/v1/organizations/{slug}/audit-exports` | Lists or generates `json`/`ndjson` compliance audit exports with redacted metadata and SHA-256 digest. |
+| GET | `/api/v1/organizations/{slug}/audit-exports/{export_id}/download` | Downloads export payload as an attachment with `X-Drift-Export-Sha256`. |
+| GET / POST | `/api/v1/scim/v2/Users` | SCIM v2 directory listing and user provisioning (authenticated via org provisioning bearer token). |
+| PATCH / DELETE | `/api/v1/scim/v2/Users/{account_id}` | SCIM v2 user activation/deactivation or deprovisioning (revokes linked workspace memberships). |
+
+## Phase 17 — Platform APIs, Webhooks, Plugins, and SDKs
+
+| Method | Path | Behavior |
+|---|---|---|
+| GET | `/api/v1/platform/scopes` | Canonical API token scope catalog. |
+| GET | `/api/v1/platform/events` | Canonical outgoing webhook event catalog. |
+| GET | `/api/v1/platform/openapi.json` | Machine-readable OpenAPI 3.1 specification. |
+| GET / POST | `/api/v1/platform/apps` | List or create developer applications (`bot`, `integration`, `extension`). |
+| GET / PUT / DELETE | `/api/v1/platform/apps/{app_id}` | Inspect, update/disable, or delete an owned developer app (revokes tokens and removes plugins). |
+| GET / POST | `/api/v1/platform/apps/{app_id}/tokens` | List or issue scoped `drift_pat_*` API tokens (plaintext returned once). |
+| DELETE | `/api/v1/platform/apps/{app_id}/tokens/{token_id}` | Immediately revoke an API token. |
+| GET / POST | `/api/v1/communities/{slug}/webhooks` | List or register HTTPS/SSRF-validated workspace webhooks (`MANAGE_COMMUNITY`). |
+| PUT / DELETE | `/api/v1/communities/{slug}/webhooks/{webhook_id}` | Update/toggle or delete a workspace webhook. |
+| POST | `/api/v1/communities/{slug}/webhooks/{webhook_id}/rotate-secret` | Rotate HMAC signing secret (returned once). |
+| POST | `/api/v1/communities/{slug}/webhooks/{webhook_id}/ping` | Record a signed `webhook.ping` delivery envelope. |
+| GET | `/api/v1/communities/{slug}/webhooks/{webhook_id}/deliveries` | List recent signed delivery records with SHA-256 digests. |
+| GET / POST | `/api/v1/communities/{slug}/plugins` | List or install workspace extension manifests (enforces unique slash commands). |
+| PUT / DELETE | `/api/v1/communities/{slug}/plugins/{plugin_id}` | Enable/disable or uninstall a workspace extension. |
+| GET | `/api/v1/platform/bot/me` | Token-scoped (`profile:read`) app and token identity. |
+| GET | `/api/v1/platform/bot/communities` | Token-scoped (`communities:read`) workspace listing. |
+| GET | `/api/v1/platform/bot/communities/{slug}/channels` | Token-scoped (`channels:read`) visible channels. |
+| GET / POST | `/api/v1/platform/bot/communities/{slug}/channels/{channel_id}/messages` | Token-scoped (`messages:read` / `messages:write`) message read and send. |
+| GET | `/api/v1/platform/bot/communities/{slug}/members` | Token-scoped (`members:read`) member roster. |
+
+## Phase 18 — Infrastructure, Probes, and Scaling Controls
+
+| Method | Path | Authentication | Behavior |
+|---|---|---|---|
+| GET | `/api/v1/health/live` | None | Process liveness probe (`status`, `service`, `api_version`, `node_id`). |
+| GET | `/api/v1/health/ready` | None | Readiness probe; flips to `503` while draining or if store/persistence unavailable. |
+| GET | `/api/v1/health/startup` | None | Startup completion probe (`200` once initial snapshot restore and setup finish). |
+| GET | `/api/v1/infra/status` | Operator | Node runtime, memory, load-shedding/event-loop lag, rate limits, cache, persistence, realtime, and entity counts. |
+| GET | `/api/v1/infra/metrics` | Operator | Prometheus `text/plain; version=0.0.4` metrics exposition. |
+| GET | `/api/v1/infra/tasks` | Operator | List supervised background maintenance tasks and run histories. |
+| POST | `/api/v1/infra/tasks/{task_name}/run` | Operator | Trigger a supervised maintenance task on demand (`sweep_expired_leases`, `sweep_rate_limits_and_cache`, `checkpoint_store_snapshot`). |
+| GET / POST | `/api/v1/infra/snapshots` | Operator | List verified checkpoints or trigger an immediate atomic store snapshot (`201`). |
+| POST | `/api/v1/infra/cache/purge` | Operator | Purge all entries from the ephemeral cache store. |
+
+Operator endpoints accept either `Authorization: Bearer <DRIFT_OPERATOR_TOKEN>` (when configured) or an active session belonging to an organization or workspace owner/admin.
+
+## Phase 19 — Security, MFA, Recovery, and Posture Controls
+
+| Method | Path | Authentication | Behavior |
+|---|---|---|---|
+| POST | `/api/v1/auth/recovery/confirm` | None (rate-limited) | Resets passphrase using an offline recovery key or MFA backup code and revokes all active sessions + WebSockets. |
+| GET | `/api/v1/accounts/me/mfa/status` | Bearer | Returns account TOTP 2FA state, remaining backup code count, and offline recovery key prefix. |
+| POST | `/api/v1/accounts/me/mfa/enroll` | Bearer | Starts TOTP 2FA enrollment and returns a Base32 secret and `otpauth://` URI. |
+| POST | `/api/v1/accounts/me/mfa/enable` | Bearer | Confirms a 6-digit TOTP code (`±1` step, replay-guarded), enables 2FA, and returns 8 one-time backup codes. |
+| POST | `/api/v1/accounts/me/mfa/disable` | Bearer | Verifies current passphrase plus a TOTP or backup code to disable 2FA. |
+| POST | `/api/v1/accounts/me/recovery-key` | Bearer | Verifies current passphrase and issues/rotates a single-use `drift_rk_*` offline recovery key. |
+| POST | `/api/v1/accounts/me/email/verification-request` | Bearer | Issues a 15-minute single-use email verification code for unverified accounts. |
+| POST | `/api/v1/accounts/me/email/verify` | Bearer | Consumes a verification code and marks the account `email_verified: true`. |
+| GET | `/api/v1/security/posture` | Operator | Returns live security posture checks, MFA/verification counts, active lockouts, circuit breakers, and idempotency stats. |
+| POST | `/api/v1/security/circuit-breakers/{name}/reset` | Operator | Manually resets an open/half-open circuit breaker back to `closed`. |
+
+`POST`, `PUT`, and `PATCH` requests under `/api/v1/*` (excluding `/auth/*` and `/media/upload`) accept an `Idempotency-Key` header: matching retries replay the stored response (`X-Idempotency-Replayed: true`), while payload mismatches fail with `409 idempotency_conflict`.
+
+## Phase 20 — Release Metadata
+
+| Method | Path | Authentication | Behavior |
+|---|---|---|---|
+| GET | `/api/v1/release` | None | Returns platform release manifest (`name`, `version`, `release_channel`, `api_version`, `node_runtime`, `storage`, and `capabilities`). |

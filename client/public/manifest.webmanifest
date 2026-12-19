@@ -1,0 +1,9 @@
+{
+  "name": "DRIFT",
+  "short_name": "DRIFT",
+  "description": "Independent communication, community, collaboration, and enterprise platform.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#4f46e5"
+}
