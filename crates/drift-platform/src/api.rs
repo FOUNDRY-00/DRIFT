@@ -4,7 +4,10 @@ use std::time::{Duration, Instant};
 
 use axum::{
     Json, Router,
-    extract::{ws::{Message as WsMessage, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, Request, State},
+    extract::{
+        ws::{Message as WsMessage, WebSocket, WebSocketUpgrade},
+        DefaultBodyLimit, Path, Query, Request, State,
+    },
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -24,7 +27,6 @@ use crate::{
         CommunityVisibility,
     },
     events::EventBus,
-    realtime::RealtimeHub,
     health::HealthService,
     identity::{Account, AuthSession, IdentityError, IdentityService},
     messaging::{Message, MessageError, MessagePage, MessageService},
@@ -32,6 +34,7 @@ use crate::{
         ContactRequestPolicy, Presence, PrivacySettings, ProfileError, ProfileService,
         ProfileVisibility, RelationshipLists, UserPreferences, UserProfile,
     },
+    realtime::RealtimeHub,
 };
 
 /// Current stable HTTP API version.
@@ -233,7 +236,9 @@ pub fn router(
             channels,
             messages,
             realtime: RealtimeHub::default(),
-            realtime_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_REALTIME_CONNECTIONS)),
+            realtime_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(
+                MAX_REALTIME_CONNECTIONS,
+            )),
         })
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(events, request_lifecycle))
