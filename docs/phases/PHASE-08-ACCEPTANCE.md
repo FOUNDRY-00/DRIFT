@@ -26,6 +26,7 @@
 - [x] Authenticated WebSocket upgrade using the existing bearer-session service (Authorization header; no bearer tokens in URLs).
 - [x] Server-owned realtime session registration and disconnect cleanup for WebSocket connections.
 - [x] WebSocket ping/pong keepalive and 90-second idle connection expiry.
+- [x] Per-account (16) and process-wide (10,000) connection caps, with 16 KiB WebSocket frame/message limits.
 - [x] ADR 0008 documenting boundaries and security responsibilities.
 
 ## Remaining acceptance gates
