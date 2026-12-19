@@ -1789,6 +1789,8 @@ async fn realtime_connection(
 
     let mut heartbeat = tokio::time::interval(Duration::from_secs(30));
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let idle_timeout = tokio::time::sleep(Duration::from_secs(90));
+    tokio::pin!(idle_timeout);
     loop {
         tokio::select! {
             _ = heartbeat.tick() => {
@@ -1796,9 +1798,11 @@ async fn realtime_connection(
                     break;
                 }
             }
-            received = tokio::time::timeout(Duration::from_secs(90), socket.recv()) => {
+            () = &mut idle_timeout => break,
+            received = socket.recv() => {
+                idle_timeout.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(90));
                 match received {
-                    Ok(Some(Ok(Message::Ping(payload)))) => {
+                    Some(Ok(Message::Ping(payload))) => {
                         if socket.send(Message::Pong(payload)).await.is_err() {
                             break;
                         }
@@ -1806,13 +1810,13 @@ async fn realtime_connection(
                             break;
                         }
                     }
-                    Ok(Some(Ok(Message::Pong(_)))) | Ok(Some(Ok(Message::Text(_)))) => {
+                    Some(Ok(Message::Pong(_))) | Some(Ok(Message::Text(_))) => {
                         if hub.heartbeat(account_id, session_id).await.is_err() {
                             break;
                         }
                     }
-                    Ok(Some(Ok(Message::Close(_)))) | Ok(None) | Err(_) | Ok(Some(Err(_))) => break,
-                    Ok(Some(Ok(Message::Binary(_)))) => {}
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    Some(Ok(Message::Binary(_))) => {}
                 }
             }
         }
