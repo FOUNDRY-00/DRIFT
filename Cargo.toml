@@ -15,7 +15,7 @@ argon2 = "0.5"
 async-trait = "0.1"
 base64 = "0.22"
 email_address = "0.2"
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rand_core = { version = "0.6", features = ["getrandom"] }
