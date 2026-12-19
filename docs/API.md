@@ -169,6 +169,14 @@ Set-presence body:
 
 States are `online`, `idle`, `dnd`, and `offline`. Online/idle/DND leases expire after 90 seconds and must be refreshed by the client. Setting offline removes the lease. Expired leases are returned as offline. Privacy settings control who can see status and activity. Realtime fan-out and multi-node synchronization are Phase 08.
 
+### WebSocket gateway (initial Phase 08 slice)
+
+`GET /api/v1/realtime` upgrades an authenticated HTTP request to a WebSocket connection. The client must send the existing session token in the `Authorization: Bearer <session-token>` header; tokens in URL query strings are not accepted. The server assigns a separate realtime session ID and sends the current process-local presence snapshot after upgrade.
+
+The server sends WebSocket ping frames every 30 seconds. A connection is closed after 90 seconds without an incoming frame. The process permits at most 10,000 concurrent WebSocket connections and 16 concurrent realtime sessions per account; individual frames and messages are limited to 16 KiB. Closing a socket removes its realtime session, and an account is considered offline only after its final session disconnects.
+
+This initial gateway is not yet a durable or multi-node event stream. It does not yet fan out privacy-filtered presence or message events to other accounts, reconcile PostgreSQL presence leases, or provide replay after reconnect. Browser clients that cannot set an Authorization header require a future short-lived, single-use connection-ticket flow.
+
 ## Error envelope
 
 Errors use a stable shape:
