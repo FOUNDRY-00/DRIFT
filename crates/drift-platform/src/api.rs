@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use axum::{
     Json, Router,
-    extract::{ws::{Message, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, Request, State},
+    extract::{ws::{Message as WsMessage, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -1780,7 +1780,7 @@ async fn realtime_connection(
 ) {
     if let Some(snapshot) = hub.get(account_id).await {
         if let Ok(payload) = serde_json::to_string(&snapshot) {
-            if socket.send(Message::Text(payload.into())).await.is_err() {
+            if socket.send(WsMessage::Text(payload.into())).await.is_err() {
                 let _ = hub.disconnect(account_id, session_id).await;
                 return;
             }
@@ -1794,7 +1794,7 @@ async fn realtime_connection(
     loop {
         tokio::select! {
             _ = heartbeat.tick() => {
-                if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
+                if socket.send(WsMessage::Ping(Vec::new().into())).await.is_err() {
                     break;
                 }
             }
@@ -1802,21 +1802,21 @@ async fn realtime_connection(
             received = socket.recv() => {
                 idle_timeout.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(90));
                 match received {
-                    Some(Ok(Message::Ping(payload))) => {
-                        if socket.send(Message::Pong(payload)).await.is_err() {
+                    Some(Ok(WsMessage::Ping(payload))) => {
+                        if socket.send(WsMessage::Pong(payload)).await.is_err() {
                             break;
                         }
                         if hub.heartbeat(account_id, session_id).await.is_err() {
                             break;
                         }
                     }
-                    Some(Ok(Message::Pong(_))) | Some(Ok(Message::Text(_))) => {
+                    Some(Ok(WsMessage::Pong(_))) | Some(Ok(WsMessage::Text(_))) => {
                         if hub.heartbeat(account_id, session_id).await.is_err() {
                             break;
                         }
                     }
-                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-                    Some(Ok(Message::Binary(_))) => {}
+                    Some(Ok(WsMessage::Close(_))) | None | Some(Err(_)) => break,
+                    Some(Ok(WsMessage::Binary(_))) => {}
                 }
             }
         }
