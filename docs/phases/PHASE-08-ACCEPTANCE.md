@@ -23,11 +23,13 @@
 - [x] Unique event IDs, process-local monotonic sequence, revisioned snapshots.
 - [x] Bounded broadcast queue (512) with explicit lag semantics.
 - [x] Unit tests for multi-device disconnect, invalid sessions/activity, and event publication.
+- [x] Authenticated WebSocket upgrade using the existing bearer-session service (Authorization header; no bearer tokens in URLs).
+- [x] Server-owned realtime session registration and disconnect cleanup for WebSocket connections.
+- [x] WebSocket ping/pong keepalive and 90-second idle connection expiry.
 - [x] ADR 0008 documenting boundaries and security responsibilities.
 
 ## Remaining acceptance gates
 
-- [ ] Authenticate WebSocket upgrades against the existing bearer-session service.
 - [ ] Integrate connection lifecycle with PostgreSQL presence leases and privacy settings.
 - [ ] Enforce bilateral block and profile visibility rules for presence audiences.
 - [ ] Enforce current workspace membership and VIEW_CHANNEL before channel-scoped fan-out.
