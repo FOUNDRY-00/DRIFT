@@ -14,7 +14,6 @@ use crate::{
     identity::IdentityService,
     messaging::MessageService,
     notifications::NotificationService,
-    notifications::NotificationService,
     persistence::DatabaseHandle,
     profiles::ProfileService,
 };
