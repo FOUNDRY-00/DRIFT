@@ -89,4 +89,78 @@ The messaging module owns durable channel message persistence and message lifecy
 - Edit and delete operations are restricted to the author or a member with MANAGE_MESSAGES. Deletes are soft deletes, retaining tombstones and references.
 - Message audit records are durable and transactional, and deliberately omit message content.
 - The HTTP API exposes send, list, edit, and delete endpoints under the workspace/channel route hierarchy.
-- Realtime fan-out and multi-node synchronization remain Phase 08; media/attachments remain Phase 10; search/indexing remains Phase 12. Voice channel transport is not introduced here.
+- Realtime fan-out and multi-node synchronization are implemented in Phase 08; media/attachments remain Phase 10; search/indexing remains Phase 12. Voice channel transport is not introduced here.
+
+
+## Phase 08 realtime infrastructure
+
+The realtime gateway (`WS /api/v1/realtime`, `GET /api/v1/realtime/status`) attaches directly to the platform HTTP listener and shares authorization and privacy logic with REST services.
+
+- Authentication reuses Phase 03 bearer tokens via the `Authorization` header on upgrade or an `identify` frame within 10 seconds. Query-string tokens are rejected to protect access logs.
+- Revocation hooks on `IdentityService` immediately terminate matching WebSocket connections and invalidate resume sessions on logout and password change.
+- Event envelopes carry version `v1`, unique `event_id`, monotonic `seq`, `topic`, `timestamp`, and optional `correlation_id`, with internal routing metadata stripped prior to client delivery.
+- Subscription, live broadcast, and replay authorization all call `canViewChannelInStore`; presence broadcasts and replays enforce `filterPresenceForViewer` and bilateral blocks.
+- Connection, subscription, frame size, inbound rate, and outbound buffer limits protect gateway stability.
+- `RealtimeBroker` defines the multi-node pub/sub boundary. The current runtime ships `InProcessRealtimeBroker` behind this contract; multi-node deployments can substitute a Redis, NATS, or PostgreSQL `LISTEN/NOTIFY` adapter.
+
+
+## Phase 09 voice and video orchestration
+
+The voice module (`src/voice.ts`) coordinates standards-based WebRTC voice, video, and screen-share sessions across REST endpoints and the Phase 08 WebSocket gateway.
+
+- Permissions reuse `evaluateChannelPermissionInStore` (`VIEW_CHANNEL`, `CONNECT`, `SPEAK`, `MANAGE_MEMBERS`) across REST and signaling paths.
+- SDP/ICE signaling frames (`offer`, `answer`, `ice_candidate`, `renegotiate`) are schema- and size-validated (`12 KiB` SDP, `2 KiB` ICE candidate), relayed strictly between active co-participants in the same session, and excluded from the replay buffer and logs.
+- Participation uses 90-second leases swept automatically alongside disconnect cleanup and permission/membership/session revocation hooks.
+- Optional STUN/TURN relay URLs and HMAC-SHA1 TURN credentials are loaded strictly from server environment variables (`DRIFT_STUN_URLS`, `DRIFT_TURN_URLS`, `DRIFT_TURN_SHARED_SECRET`). No external communication platform or embedded SFU daemon is required at runtime; SFU forwarding remains an optional future media-plane adapter behind `media_mode: "mesh" | "sfu"`.
+
+
+## Phase 10 file and media management
+
+The media module (`src/media.ts`) owns first-party file storage, upload validation, quota enforcement, signed access URLs, safe delivery headers, and message attachment linking.
+
+- Storage sits behind `ObjectStorageAdapter` (`put`, `get`, `delete`); single-node execution ships `LocalDiskObjectStorage` with UUID-only object keys, strict base-directory confinement, atomic temp-file rename, and owner-only permissions (`0o600`/`0o700`).
+- `POST /api/v1/media/upload` authenticates before buffering raw binary bodies under `DRIFT_MEDIA_MAX_FILE_BYTES`, leaving the global `16 KiB` JSON body cap intact across all JSON endpoints.
+- Uploaded content is checked against a scope-aware MIME allowlist, magic-byte signatures, and per-account quotas, and served with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, and appropriate `Content-Disposition`.
+- Short-lived HMAC-SHA256 signed URLs (`crypto.timingSafeEqual`) or scope-authorized bearer requests govern binary downloads. Deleting media soft-marks metadata, unlinks the stored object, frees quota immediately, and publishes `media.deleted`.
+- Message creation accepts up to 5 active, unlinked, caller-owned `channel_attachment` IDs scoped to the target channel and folds them into the idempotency fingerprint.
+
+
+## Phase 11 notifications and unread state
+
+The notification module (`src/notifications.ts`) owns first-party notification records, user preference and mute settings, and per-channel unread tracking.
+
+- Event triggers convert verified domain actions (channel `@mentions`, message replies, contact requests/acceptances, community invitations, role assignments, and ownership transfers) into bounded per-account notification records while suppressing self-pings, bilateral blocks, and muted scopes.
+- Channel-scoped notifications and unread summaries re-evaluate active membership, `VIEW_CHANNEL`, and deleted-message state on every query and WebSocket replay so revoked access never discloses hidden channel activity.
+- `ChannelReadStateRecord` tracks monotonic `last_read_seq` and `last_read_message_id` pointers per `(account, channel)` pair and fans out `notification.*` and `channel.read.updated` events strictly to the owner's active sessions.
+
+
+## Phase 12 search and discovery
+
+The search module (`src/search.ts`) provides first-party query parsing, relevance ranking, and multi-scope discovery over messages, channels, communities, and user profiles.
+
+- Queries are normalized and tokenized into bounded word terms (`1..128` characters, max `10` terms) without constructing dynamic regular expressions.
+- Message and channel search enforce live workspace membership and `VIEW_CHANNEL` permissions, excluding deleted messages and archived channels, and returning non-disclosing `404` for unauthorized scope filters.
+- Public community discovery exposes only active public communities with member, active-channel, and recent-message counts; user search enforces bilateral block exclusion and `profile_visibility` rules (`public` or mutual `friends`).
+
+
+## Phase 13 roles and permission evaluation
+
+The permission evaluation module (`src/permissions.ts`) and shared evaluator in `src/channels.ts` govern role management, permission introspection, and deterministic inheritance across the platform:
+
+- Channel permissions resolve across four layered tiers: workspace role base (`@everyone`, assigned roles, legacy admin compatibility) -> category role overrides -> channel role overrides -> per-member channel overrides, with owner/`ADMINISTRATOR` bypass and `MANAGE_CHANNELS` `VIEW_CHANNEL` retention applied consistently across REST, WebSocket, voice, media, notifications, and search.
+- Non-owner `MANAGE_ROLES` actors are constrained to roles strictly below their highest assigned position, cannot grant `ADMINISTRATOR`, and cannot grant channel/category/member `allow` override bits they do not hold.
+- `@everyone` permissions remain customizable without changing `is_default` or `position: 0`, and permission audit logs are gated behind `VIEW_AUDIT_LOG` / `ADMINISTRATOR` / owner.
+
+
+## Phase 14 moderation and safety
+
+The moderation and safety module (`src/moderation.ts`) owns workspace sanctions, automated message safety policies, channel slowmode, bulk purge, abuse reports, and moderation audit feeds:
+
+- Moderation hierarchy prevents targeting self, workspace owner, or members with equal or higher role positions unless the actor is the workspace owner.
+- Workspace bans immediately remove membership, roles, member overrides, and timeouts, revoke pending invitations, purge recent authored messages when requested, evict live WebSocket and voice connections, and block public join, invitation issuance, and invitation acceptance.
+- Member timeouts restrict active participation across subsystems (`MessageService.send`/`edit`, `MediaService.upload` channel attachments, and `VoiceService.join`/voice eviction) while allowing read-only observation until expiry or manual clearance.
+- Channel slowmode enforces per-`(channel, account)` send intervals (`429`) after idempotent replay resolution and exempts owners, `ADMINISTRATOR`, `MANAGE_MESSAGES`, and `MANAGE_CHANNELS`.
+- Safety policies evaluate normalized literal substrings and unique `@username` mention caps without dynamic regular expressions; violations either reject or reject with automatic `safety_rule` warnings recorded without logging raw blocked text.
+- Safety reports prevent self-reporting and duplicate active reports while returning non-disclosing `404` on inaccessible targets or private workspaces.
+
+

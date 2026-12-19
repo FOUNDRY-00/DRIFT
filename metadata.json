@@ -1,0 +1,5 @@
+{
+  "name": "DRIFT",
+  "description": "Core application runtime and versioned HTTP API for DRIFT: identity, user profiles, relationships, communities, channels, permissions, and messaging.",
+  "requestFramePermissions": []
+}

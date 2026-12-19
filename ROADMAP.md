@@ -12,7 +12,14 @@ This file tracks repository execution status. The master build directive remains
 | 05 | Communities and workspaces | Merged to main in PR #4; formatting, Clippy, workspace tests, and PostgreSQL integration verified |
 | 06 | Channels and permissions | Merged to main in PR #5; implementation and PostgreSQL acceptance recorded in docs/phases/PHASE-06-ACCEPTANCE.md |
 | 07 | Messaging and conversations | Implemented on phase-07/messaging; PR #6 open for review; formatting, Clippy, workspace tests, and PostgreSQL integration all pass |
-| 08–20 | Platform capabilities, clients, infrastructure, security, and release | Not started |
+| 08 | Realtime infrastructure (WebSocket gateway, auth, sequencing, resume/replay, presence sync, backpressure, limits, broker contract) | Implemented on the Node.js/TypeScript runtime (`InProcessRealtimeBroker`); see docs/phases/PHASE-08-ACCEPTANCE.md |
+| 09 | Voice and video (session orchestration, WebRTC signaling, moderation, leases, ICE/TURN config) | Implemented on the Node.js/TypeScript runtime (`media_mode: "mesh"`); see docs/phases/PHASE-09-ACCEPTANCE.md |
+| 10 | File and media management (object storage adapter, binary upload validation, quotas, signed URLs, message attachments) | Implemented on the Node.js/TypeScript runtime (`LocalDiskObjectStorage`); see docs/phases/PHASE-10-ACCEPTANCE.md |
+| 11 | Notifications (inbox, mention/reply/relationship/invite/role triggers, preferences, mutes, channel read state, realtime sync) | Implemented on the Node.js/TypeScript runtime; see docs/phases/PHASE-11-ACCEPTANCE.md |
+| 12 | Search and discovery (unified search, message/channel/community/user search, enriched public discovery) | Implemented on the Node.js/TypeScript runtime; see docs/phases/PHASE-12-ACCEPTANCE.md |
+| 13 | Roles and permission evaluation (catalog, inheritance, category/member overrides, effective traces, role defaults/reorder, audit log) | Implemented on the Node.js/TypeScript runtime; see docs/phases/PHASE-13-ACCEPTANCE.md |
+| 14 | Moderation and safety (bans, timeouts, warnings, slowmode, bulk purge, safety rules, abuse reports, moderation logs) | Implemented on the Node.js/TypeScript runtime; see docs/phases/PHASE-14-ACCEPTANCE.md |
+| 15–20 | Admin, SDKs, plugins, observability, deployment, and release | Not started |
 
 ## Phase 01 completion gate
 

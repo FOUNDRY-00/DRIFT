@@ -1,5 +1,0 @@
-CREATE TABLE IF NOT EXISTS drift_platform_metadata (
-    key TEXT PRIMARY KEY,
-    value JSONB NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
