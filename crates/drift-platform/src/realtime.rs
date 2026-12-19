@@ -185,8 +185,8 @@ impl RealtimeHub {
         account_id: Uuid,
         session_id: Uuid,
     ) -> Result<PresenceSnapshot, RealtimeError> {
-        let accounts = self.accounts.lock().await;
-        let account = accounts.get(&account_id).ok_or(RealtimeError::SessionNotFound)?;
+        let mut accounts = self.accounts.lock().await;
+        let account = accounts.get_mut(&account_id).ok_or(RealtimeError::SessionNotFound)?;
         if !account.sessions.contains_key(&session_id) {
             return Err(RealtimeError::SessionNotFound);
         }
